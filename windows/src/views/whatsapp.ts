@@ -15,7 +15,7 @@ import { Bridge } from "../core/bridge";
 import { State } from "../core/state";
 import {
   MAX_MEDIA_BYTES, MEDIA_LABELS, WHATSAPP_GREEN, WHATSAPP_ID, WhatsApp, canSend, chatList, initials, keyAction, lastMessages,
-  linkColor, linkLabel, mergeMessages, preview, previewParts, sendErrorLabel, timeAgo, type WaChatSummary,
+  linkColor, linkLabel, mergeMessages, messageTime, preview, previewParts, sendErrorLabel, timeAgo, type WaChatSummary,
   type WaConversation, type WaMessage, type WaSendError,
 } from "../core/whatsapp";
 import { language, t, tl } from "../i18n/i18n";
@@ -48,6 +48,7 @@ function bubble(m: WaMessage, isGroup: boolean): HTMLElement {
   if (isGroup && !m.fromMe && m.senderName) box.append(h("div", { class: "wa-sender", text: m.senderName }));
   if (label) box.append(h("div", { class: "wa-media", text: t(label) }));
   if (value) box.append(h("div", { class: "wa-text", text: value }));
+  box.append(h("div", { class: "wa-time", text: messageTime(m.date) }));
   return h("div", { class: m.fromMe ? "wa-line mine" : "wa-line" }, box);
 }
 
@@ -578,6 +579,7 @@ export function buildWhatsAppChat(host: WhatsAppChatHost): WhatsAppChat {
     if (m.media.kind === "image" || m.media.kind === "video") box.append(mediaView(m));
     else if (label) box.append(h("div", { class: "wa-media", text: t(label) }));
     if (value) box.append(h("div", { class: "wa-text", text: value }));
+    box.append(h("div", { class: "wa-time", text: messageTime(m.date) }));
     const line = h("div", { class: m.fromMe ? "wa-line mine" : "wa-line" });
     // "Forward" on hover or a right-click; not for a message Coucou just sent (no id the gateway knows).
     if (m.id.startsWith("coucou-")) {

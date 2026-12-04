@@ -7,7 +7,7 @@
 
 import { Bridge } from "../core/bridge";
 import { DEFAULT_MOCHI_NAMES, type ModelEntry, type ModelOutput, type Settings } from "../core/state";
-import { MAIN_MOCHI, lookOf, parseWardrobeMode, setLook } from "../mochi/wardrobe";
+import { MAIN_MOCHI, lookOf, parseWardrobeMode, setLook, type OutfitSelection } from "../mochi/wardrobe";
 import { pillDefinition, sanitizeDeclared } from "../core/pills";
 import { pillColor } from "../core/pill-colors";
 import { wardrobePicker } from "../views/wardrobe";
@@ -20,6 +20,12 @@ import { N_, t } from "../i18n/i18n";
 export interface ForkContext {
   settings(): Settings;
   save(): void;
+}
+
+/** What upstream's big Wardrobe previews (settings/main.ts) read and dress. */
+export interface OutfitChoice {
+  outfit(): OutfitSelection;
+  choose(selection: OutfitSelection): void;
 }
 
 /** Redraws what follows other windows' saves (the media list learns keys in the background). */
@@ -305,12 +311,17 @@ export function yourMochis(s: Settings): { key: string; name: string; color: str
 
 /**
  * The island's wardrobe: the same picker as a right-click on Mochi, outfits
- * then body shapes. Either every Mochi wears one look, or each its own: then
- * the row of Mochis picks whom the picker dresses. Switching keeps both sets
+ * then body shapes. With `previews` (upstream's Wardrobe page, big pictures
+ * of every outfit and skin) the outfits are those and the picker keeps the
+ * shapes. Either every Mochi wears one look, or each its own: then the row of
+ * Mochis picks whom the picker dresses. Switching keeps both sets
  * (each Mochi's own looks are in wardrobe-looks.json, settings.rs). The
  * island and the desktop Mochi follow at once.
  */
-export function wardrobeSection(ctx: ForkContext): HTMLElement {
+export function wardrobeSection(
+  ctx: ForkContext,
+  previews?: (look: OutfitChoice) => { el: HTMLElement; refresh: () => void },
+): HTMLElement {
   let who = MAIN_MOCHI;
   const mode = segmented(t("Wardrobe"), [
     ["perMochi", t("Each Mochi has its own outfit")],
@@ -331,6 +342,10 @@ export function wardrobeSection(ctx: ForkContext): HTMLElement {
     shape: () => lookOf(ctx.settings(), who).shape,
     chooseOutfit: (outfit) => choose({ outfit }),
     chooseShape: (shape) => choose({ shape }),
+  }, { outfits: !previews });
+  const big = previews?.({
+    outfit: () => lookOf(ctx.settings(), who).outfit,
+    choose: (outfit) => choose({ outfit }),
   });
 
   function sync() {
@@ -354,6 +369,7 @@ export function wardrobeSection(ctx: ForkContext): HTMLElement {
       return button;
     }));
     picker.sync();
+    big?.refresh();
   }
   syncWardrobe = sync;
   sync();
@@ -364,6 +380,7 @@ export function wardrobeSection(ctx: ForkContext): HTMLElement {
     mode.el,
     mochis,
     h("div", { class: "hint" }, picker.note),
+    ...(big ? [big.el] : []),
     picker.el,
     // Plays each chat mood on the island's Mochi, to try them out.
     h("h3", { text: t("Play an emote") }),

@@ -88,9 +88,10 @@ test("auto dresses for the season, any other choice is worn as is", () => {
 test("the stored values are the Mac's, in the wardrobe's order, with the fork's skins and SVG hats", () => {
   assert.deepEqual([...OUTFIT_SELECTIONS], [
     "auto", "none", "partyHat", "beanie", "crown", "sunglasses", "roundGlasses",
-    "bow", "scarf", "witchHat", "pumpkin", "frog", "bee", "strawberry", "robot", "ladybug", "panda", "ghost",
+    "bow", "scarf", "witchHat", "pumpkin", "frog", "bee", "ladybug", "panda",
     "santaHat", "bunnyEars",
-    "catEars", "chefHat", "cowboyHat", "gradCap", "sprout", "strawHat", "topHat",
+    "headlamp", "hardHat", "monocle", "knightHelm", "deerstalker", "captainHat", "headset", "aviator", "gardenHat",
+    "catEars", "chefHat", "cowboyHat", "gradCap", "sprout",
   ]);
   for (const sel of OUTFIT_SELECTIONS) assert.ok(OUTFIT_LABELS[sel], `${sel} has a label`);
 });
@@ -100,13 +101,19 @@ test("a stored preference is read back as it was saved", () => {
 });
 
 test("removed, unknown or missing preferences mean auto", () => {
-  // ("topHat" and "strawHat", gone from the Mac, are the fork's SVG hats here.)
   for (const raw of ["cap", "heartsHeadband", "tophat", "totallyUnknown", "", "Beanie"]) {
     assert.equal(parseOutfit(raw), "auto", JSON.stringify(raw));
   }
   for (const raw of [undefined, null, 42, true, {}, ["beanie"]]) {
     assert.equal(parseOutfit(raw), "auto", String(raw));
   }
+});
+
+test("a look saved with a fork outfit upstream now ships wears upstream's", () => {
+  assert.equal(parseOutfit("strawHat"), "gardenHat");
+  for (const id of ["topHat", "robot", "ghost", "strawberry"]) assert.equal(parseOutfit(id), `skin:${id}`);
+  const saved = { ...DEFAULT_SETTINGS, mochiLooks: { [MAIN_MOCHI]: { outfit: "robot", shape: "tofu" } } };
+  assert.deepEqual(lookOf(saved, MAIN_MOCHI), { outfit: "skin:robot", shape: "tofu" });
 });
 
 test("preferences from before the wardrobe start on auto", () => {
@@ -154,7 +161,7 @@ const looks = (mode) => ({
   mochiShape: "tofu",
   mochiLooks: {
     [MAIN_MOCHI]: { outfit: "chefHat", shape: "" },
-    integration_github: { outfit: "topHat", shape: "bean" },
+    integration_github: { outfit: "cowboyHat", shape: "bean" },
   },
 });
 
@@ -165,7 +172,7 @@ test("each Mochi wears its own look, or all wear the shared one", () => {
 
   const own = looks("perMochi");
   assert.deepEqual(lookOf(own, MAIN_MOCHI), { outfit: "chefHat", shape: "" });
-  assert.deepEqual(lookOf(own, "integration_github"), { outfit: "topHat", shape: "bean" });
+  assert.deepEqual(lookOf(own, "integration_github"), { outfit: "cowboyHat", shape: "bean" });
   // A Mochi never dressed dresses for the seasons, in the classic body.
   assert.deepEqual(lookOf(own, "integration_n8n"), { outfit: "auto", shape: "" });
   assert.deepEqual(lookOf({ ...own, mochiLooks: undefined }, MAIN_MOCHI), { outfit: "auto", shape: "" });

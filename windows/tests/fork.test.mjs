@@ -226,7 +226,7 @@ test("a coloured Mochi dragged out of the island wears its own look on the deskt
   const { MAIN_MOCHI } = await import("../src/mochi/wardrobe.ts");
   const pill = State.tasks.find((t) => t.isIntegration && t.id !== State.mainPillId);
   assert.ok(pill, "a declared coloured pill");
-  State.settings.mochiLooks = { [MAIN_MOCHI]: { outfit: "pumpkin", shape: "" }, [pill.id]: { outfit: "robot", shape: "bean" } };
+  State.settings.mochiLooks = { [MAIN_MOCHI]: { outfit: "pumpkin", shape: "" }, [pill.id]: { outfit: "ladybug", shape: "bean" } };
   const link = new DesktopLink({ reveal() {}, wardrobeFromDesktop() {}, dizzyFromDesktop() {} });
   const snapshot = () => sent("plugin:event|emit_to").map((a) => a.payload).at(-1);
 
@@ -235,5 +235,5 @@ test("a coloured Mochi dragged out of the island wears its own look on the deskt
   State.focusId = pill.id;
   link.pickUp(0, 0);
   link.push();
-  assert.deepEqual([snapshot().outfit, snapshot().shape], ["robot", "bean"]);
+  assert.deepEqual([snapshot().outfit, snapshot().shape], ["ladybug", "bean"]);
 });

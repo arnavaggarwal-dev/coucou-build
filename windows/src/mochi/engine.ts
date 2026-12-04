@@ -7,7 +7,8 @@
 import { Ease, lerp, type EaseFn } from "../core/anim";
 import { Sound } from "../core/sound";
 import type { BotEmoteName, BotStateName } from "../core/layout";
-import { FROG_EYE_SCALE, SKIN_BODY, SKIN_EYE_INK, frogBumps, drawOutfitBehind, drawOutfitFront, drawSkinUnder, makeHead, outfitFit, outfitReach } from "./outfits";
+import { drawOutfitBehind, drawOutfitBody, drawOutfitFront, makeHead, outfitBodyColors, outfitLookRange, stateTintScale } from "./skin-outfits"; // skins + built-ins
+import { FROG_EYE_SCALE, SKIN_EYE_INK, frogBumps, drawSkinUnder, outfitFit, outfitReach } from "./outfits";
 import type { Outfit } from "./wardrobe";
 import { drawAirPod } from "./airpod";
 import { shapeOf, shapePoint, taperAt, type ShapeDef } from "./shapes";
@@ -244,6 +245,9 @@ function starPath(x: CanvasRenderingContext2D, ro: number, ri: number) {
 }
 
 const FONT = `system-ui, "Segoe UI Variable Text", "Segoe UI", sans-serif`;
+/** The sleeping z's font, drawn at this size and scaled (see `drawParticles`). */
+const Z_FONT_PX = 32;
+const Z_FONT = `700 ${Z_FONT_PX}px ${FONT}`;
 
 // ── Dance (BotEngine.applyDance, macOS) ──────────────────────────────────────
 
@@ -877,7 +881,7 @@ export class BotEngine {
     if (this.state === "sleeping") { ty = 0; tp = -0.14; }
 
     this.tgYaw = ty;
-    this.tgPitch = tp;
+    this.tgPitch = tp * outfitLookRange(this.outfit);
     this.tgTilt = this.cfg.tilt;
 
     if (n > this.waveStart && n < this.waveUntil) {
@@ -1222,6 +1226,7 @@ export class BotEngine {
         return { ...e, ex: lerp(e.ex, b.x * fit, frog), ey: lerp(e.ey, by, frog) };
       });
     }
+    dress(drawOutfitBody);
     this.drawEyes(x, body, R, eyes, lerp(1, FROG_EYE_SCALE, frog), frog < 0.5, skinInk);
     this.drawTears(x, body, R, ry, eyes);
     if (this.morph > 0.05) this.drawMouth(x, body, R);
@@ -1383,7 +1388,7 @@ export class BotEngine {
 
   /** How much of a full skin's colours shows on the body (it comes and goes with the outfit). */
   private get skinAlpha(): number {
-    if (!SKIN_BODY[this.outfit]) return 0;
+    if (!outfitBodyColors(this.outfit)) return 0;
     return Math.min(1, this.outfitPresence * 2.5) * (1 - this.morph);
   }
 
@@ -1403,7 +1408,7 @@ export class BotEngine {
     }
     x.save();
     if (skin > 0.001) {
-      const [top, bottom] = SKIN_BODY[this.outfit]!;
+      const [top, bottom] = outfitBodyColors(this.outfit)!;
       const pg = x.createLinearGradient(rx * 0.7, -ry * 0.85, -rx * 0.8, ry * 0.9);
       pg.addColorStop(0, top);
       pg.addColorStop(1, bottom);
@@ -1414,7 +1419,7 @@ export class BotEngine {
       x.globalAlpha = this.bodyColor ? skin : 1;
     }
 
-    const effectiveTint = this.tint * (1 - this.morph);
+    const effectiveTint = this.tint * (1 - this.morph) * stateTintScale(this.state, this.outfit);
     if (effectiveTint > 0.01) {
       const tg = x.createLinearGradient(0, ry, 0, -ry);
       tg.addColorStop(0, rgba(this.col, 0.72 * effectiveTint));
@@ -1544,10 +1549,11 @@ export class BotEngine {
         x.stroke();
         break;
       case "closed":
-        x.lineWidth = w * 0.36;
+        // asleep: two small arcs about as wide as an open eye, well apart (same as the Mac)
+        x.lineWidth = w * 0.32;
         x.lineCap = "round";
         x.beginPath();
-        x.arc(0, -h * 0.08, w * 0.78, Math.PI * 0.15, Math.PI * 0.85);
+        x.arc(0, h * 0.05, w * 0.5, Math.PI / 9, Math.PI * 8 / 9);
         x.stroke();
         break;
       case "spiral": {
@@ -1918,13 +1924,19 @@ export class BotEngine {
           x.quadraticCurveTo(-sz * 0.8, sz * 0.2, 0, -sz);
           x.fill();
           break;
-        case "z":
+        case "z": {
+          // One font size, scaled to the z's: a z grows as it rises, and a new
+          // size at every frame was a new font for WebKitGTK to resolve and
+          // cache, up to 70 ms a frame for one sleeping Mochi (#792).
+          const scale = (sz * 1.9) / Z_FONT_PX;
           x.fillStyle = "rgb(209,219,235)";
-          x.font = `700 ${sz * 1.9}px ${FONT}`;
+          x.font = Z_FONT;
           x.textAlign = "center";
           x.textBaseline = "middle";
+          x.scale(scale, scale);
           x.fillText("z", 0, 0);
           break;
+        }
         case "steam":
           x.fillStyle = "rgba(240,240,245,0.9)";
           x.beginPath();

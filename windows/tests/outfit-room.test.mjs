@@ -59,6 +59,7 @@ function recorder() {
     fillRect(x, y, w, h) { const p = new FakePath(); p.rect(x, y, w, h); ctx.fill(p); },
     createLinearGradient: () => ({ addColorStop() {} }),
     createRadialGradient: () => ({ addColorStop() {} }),
+    setLineDash() {},
   };
   for (const k of ["moveTo", "lineTo", "bezierCurveTo", "quadraticCurveTo", "arcTo", "arc", "ellipse", "rect", "roundRect", "closePath"]) {
     ctx[k] = (...a) => cur[k](...a);

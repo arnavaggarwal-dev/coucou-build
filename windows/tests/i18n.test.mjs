@@ -124,7 +124,7 @@ test("the picker offers the Mac's languages, Arabic reads right to left", () => 
 
 test("German translates both tables, fills placeholders and falls back to English", () => {
   inLanguage("de", () => {
-    assert.equal(t("Allow"), "Zulassen");
+    assert.equal(t("Allow"), "Erlauben");
     assert.equal(t("Deny"), "Ablehnen");
     assert.equal(t("Open the chat"), "Chat öffnen");
     assert.equal(t("Uploading {name}", { name: "Grüße.pdf" }), "Grüße.pdf wird hochgeladen");
@@ -460,6 +460,9 @@ const NOT_TEXT = new Set([
   "Resend", // the service's name (the Mac's "Resend" is a button: send again)
   "Stop", // Claude Code's hook event (the Mac's "Stop" is a button)
   "running", // the phase of a mail plan (src/views/mailplan.ts)
+  "you", // fork: a word Whisper hears in silence (src/views/dictation.ts SHORT_NOISE)
+  "asleep", "awake", // fork: coucou.log's sleep line (src/island/island.ts)
+  "Create", // fork: the chip's name quoted in an English hint (src/settings/fork.ts)
 ]);
 
 test("no known user-facing English literal outside t() in the views and settings", () => {

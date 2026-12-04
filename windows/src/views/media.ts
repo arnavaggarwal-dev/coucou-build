@@ -134,7 +134,7 @@ export function mediaCard(file: MediaFile): HTMLElement {
 
   const actions = h("div", { class: "media-actions" });
   if (file.kind !== "audio") {
-    const full = h("button", { class: "code-copy", title: "Full screen (Esc to close)" }, svg(ICONS.expand, 11), "Full screen");
+    const full = h("button", { class: "code-copy", title: "Full screen (Esc to close)" }, svg(ICONS.expand, 11), t("Full screen"));
     full.addEventListener("click", (e) => {
       e.stopPropagation();
       if (el instanceof HTMLVideoElement) el.pause();

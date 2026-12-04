@@ -6,18 +6,21 @@
 // ./outfits.ts.
 
 import { N_, labels, t } from "../i18n/i18n";
+import { isSkinSelection, skinLabel } from "./skins";
 
 /**
  * Every outfit, plus "auto" (dress for the season) and "none". Order of the
  * wardrobe: the Mac's, with the fork's full skins after the pumpkin, then the
- * fork's hats drawn from SVG (outfits.ts). Only Windows and Linux have the
- * fork's.
+ * agents' outfits, then the fork's hats drawn from SVG (outfits.ts). Only
+ * Windows and Linux have the fork's. The skin files ("skin:<id>", skins.ts)
+ * come after all of them.
  */
 export const OUTFIT_SELECTIONS = [
   "auto", "none", "partyHat", "beanie", "crown", "sunglasses", "roundGlasses",
-  "bow", "scarf", "witchHat", "pumpkin", "frog", "bee", "strawberry", "robot", "ladybug", "panda", "ghost",
+  "bow", "scarf", "witchHat", "pumpkin", "frog", "bee", "ladybug", "panda",
   "santaHat", "bunnyEars",
-  "catEars", "chefHat", "cowboyHat", "gradCap", "sprout", "strawHat", "topHat",
+  "headlamp", "hardHat", "monocle", "knightHelm", "deerstalker", "captainHat", "headset", "aviator", "gardenHat",
+  "catEars", "chefHat", "cowboyHat", "gradCap", "sprout",
 ] as const;
 
 /** What can be stored in the preferences. The raw values are the Mac's, keep them stable. */
@@ -45,20 +48,24 @@ export const OUTFIT_KEYS: Record<OutfitSelection, string> = {
   pumpkin: N_("Pumpkin"),
   frog: N_("Frog"),
   bee: N_("Bee"),
-  strawberry: N_("Strawberry"),
-  robot: N_("Robot"),
   ladybug: N_("Ladybug"),
   panda: N_("Panda"),
-  ghost: N_("Ghost"),
   santaHat: N_("Santa hat"),
   bunnyEars: N_("Bunny ears"),
+  headlamp: N_("Headlamp"),
+  hardHat: N_("Hard hat"),
+  monocle: N_("Monocle"),
+  knightHelm: N_("Knight helm"),
+  deerstalker: N_("Deerstalker"),
+  captainHat: N_("Captain hat"),
+  headset: N_("Headset"),
+  aviator: N_("Aviator cap"),
+  gardenHat: N_("Straw hat"),
   catEars: N_("Cat ears"),
   chefHat: N_("Chef hat"),
   cowboyHat: N_("Cowboy hat"),
   gradCap: N_("Graduation cap"),
   sprout: N_("Sprout"),
-  strawHat: N_("Straw hat"),
-  topHat: N_("Top hat"),
 };
 
 /** In the current language: every read goes through `t()`. */
@@ -87,11 +94,26 @@ export const SHAPE_KEYS: Record<string, string> = {
 const SELECTION_SET: ReadonlySet<string> = new Set(OUTFIT_SELECTIONS);
 
 /**
+ * The fork's own outfits that upstream now ships (0.7.0): a look saved with the
+ * fork's value wears upstream's instead, so saved looks keep loading.
+ */
+const FORK_RENAMED: Readonly<Record<string, string>> = {
+  strawHat: "gardenHat",
+  topHat: "skin:topHat",
+  robot: "skin:robot",
+  ghost: "skin:ghost",
+  strawberry: "skin:strawberry",
+};
+
+/**
  * A stored preference → a selection. Anything unknown (a value from a newer or
  * older build, or garbage) means "auto", exactly like `Outfit.stored` on macOS.
  */
 export function parseOutfit(raw: unknown): OutfitSelection {
-  return typeof raw === "string" && SELECTION_SET.has(raw) ? (raw as OutfitSelection) : DEFAULT_OUTFIT;
+  if (typeof raw === "string" && raw in FORK_RENAMED) return FORK_RENAMED[raw] as OutfitSelection;
+  // A skin ("skin:<id>") is kept while its file is there; once it is gone it reads as "auto".
+  if (typeof raw === "string" && (SELECTION_SET.has(raw) || isSkinSelection(raw))) return raw as OutfitSelection;
+  return DEFAULT_OUTFIT;
 }
 
 /** Easter Sunday of `year` (Meeus/Jones/Butcher), as [month 1–12, day]. */
@@ -145,6 +167,11 @@ export function resolveOutfit(selection: OutfitSelection, date: Date): Outfit {
   return selection === "auto" ? seasonalOutfit(date) : selection;
 }
 
+/** The name of a choice: a built-in outfit's, or a skin's own. */
+export function outfitLabel(selection: OutfitSelection): string {
+  return isSkinSelection(selection) ? skinLabel(selection) : OUTFIT_LABELS[selection];
+}
+
 /**
  * The grey text at the right of the wardrobe header: the hovered outfit,
  * otherwise the current choice — WardrobeView.headerRight on macOS.
@@ -155,8 +182,8 @@ export function wardrobeHeader(
   date: Date,
 ): string {
   const season = OUTFIT_LABELS[seasonalOutfit(date)];
-  if (hovered) return hovered === "auto" ? WARDROBE_STRINGS.autoHover(season) : OUTFIT_LABELS[hovered];
-  return selection === "auto" ? WARDROBE_STRINGS.autoNow(season) : OUTFIT_LABELS[selection];
+  if (hovered) return hovered === "auto" ? WARDROBE_STRINGS.autoHover(season) : outfitLabel(hovered);
+  return selection === "auto" ? WARDROBE_STRINGS.autoNow(season) : outfitLabel(selection);
 }
 
 // ── Whose look (fork) ─────────────────────────────────────────────────────────

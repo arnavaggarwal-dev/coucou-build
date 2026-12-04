@@ -306,7 +306,7 @@ test("the outfit is published when the link comes up and whenever the wardrobe c
   tick(250);
   assert.equal(p().length, 2, "unchanged: not sent again");
 
-  State.settings.mochiOutfit = "topHat"; // a value no build knows: the wardrobe reads it as auto
+  State.settings.mochiOutfit = "frog"; // the fork's own skin, which the phone doesn't draw: it gets auto
   State.notify();
   tick(250);
   assert.equal(p().at(-1).outfit, "auto");

@@ -20,11 +20,13 @@ import type { Island } from "./island";
 
 /**
  * The outfits the phone draws (hub.rs OUTFIT_CHOICES). This fork's own skins and
- * hats (frog, topHat...) are not among them: the phone gets "auto" for those.
+ * hats (frog, catEars...) and the skin files are not among them: the phone gets
+ * "auto" for those.
  */
 const PHONE_OUTFITS: readonly string[] = [
   "auto", "none", "partyHat", "beanie", "crown", "sunglasses", "roundGlasses",
   "bow", "scarf", "witchHat", "pumpkin", "santaHat", "bunnyEars",
+  "headlamp", "hardHat", "monocle", "knightHelm", "deerstalker", "captainHat", "headset", "aviator", "gardenHat",
 ];
 
 /** Changes arrive in bursts (a tool call is several events); one picture per burst. */
