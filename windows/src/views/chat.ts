@@ -230,7 +230,7 @@ function buildPicker(onChange: () => void): Picker {
     if (p.id === "media") {
       const saved = creators(State.settings).map((m) => ({ id: m.id, label: `${m.label || m.model} · ${m.output}` }));
       if (saved.length === 0) {
-        status("No media model yet: add one in Settings → Media and voice models.", true);
+        status("No media model yet: add one in Settings › Chat › Media and voice models.", true);
         return;
       }
       const keep = pickModel(p, saved.map((m) => m.id), activeModel(State.settings));

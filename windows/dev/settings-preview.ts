@@ -46,15 +46,12 @@ let next = 1;
 
 await import("../src/settings/main");
 
-// ?cat=Pills opens a category, ?q=key types a search: for screenshots.
-const params = new URLSearchParams(location.search);
+// ?page=Wardrobe opens that page of the Settings menu: for screenshots.
+const page = new URLSearchParams(location.search).get("page");
 setTimeout(() => {
-  const cat = params.get("cat");
-  if (cat) [...document.querySelectorAll<HTMLButtonElement>(".nav-item")].find((b) => b.textContent === cat)?.click();
-  const q = params.get("q");
-  const search = document.querySelector<HTMLInputElement>("input.search");
-  if (q && search) {
-    search.value = q;
-    search.dispatchEvent(new Event("input"));
-  }
+  if (!page) return;
+  document.querySelector<HTMLButtonElement>(".hub-settings-btn")?.click();
+  setTimeout(() => {
+    [...document.querySelectorAll<HTMLButtonElement>(".hub-item")].find((b) => b.textContent === page)?.click();
+  }, 300);
 }, 900);

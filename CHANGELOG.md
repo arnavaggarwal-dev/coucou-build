@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased (this fork, on Windows and Linux 0.7.0)
+## Unreleased (this fork, on Windows and Linux 0.8.3)
 
-- **Talk to the chat**: with Flow's Parakeet downloaded (it then transcribes on this computer) or a speech-to-text model saved (Settings → Media and voice models, e.g. Groq's whisper-large-v3-turbo), Send is the mic while the field is empty. Your words appear as you speak, it sends when you stop talking and never sends silence; "Keep the mic on" listens again after each reply *(Windows)*
+- **Talk to the chat**: with Flow's Parakeet downloaded (it then transcribes on this computer) or a speech-to-text model saved (Settings → Chat → Media and voice models, e.g. Groq's whisper-large-v3-turbo), Send is the mic while the field is empty. Your words appear as you speak, it sends when you stop talking and never sends silence; "Keep the mic on" listens again after each reply *(Windows)*
 - A dropped code file shows in the chat as a code card, with its name and Copy
 - **Create**: image, video, speech and 3D models from any OpenAI-compatible provider, picked on the chat's "Create" chip, with Download and a full-screen preview (a turntable for 3D)
 - A model that can't see images is remembered: the chat asks to send without the image instead of failing. An x on the file chip drops the attachment, Clear starts the chat over
@@ -15,7 +15,22 @@
 - "Keep island visible": at rest the island stays compact instead of hiding, showing what the focused Mochi is doing, or the time
 - Hidden windows also stop painting, not only give their memory back *(Windows)*
 - Updates tell, never install: this build checks GitHub and says when an official release is out (Settings → General → Updates), but the only button goes to the release page, so a release never overwrites this build. What's new after a version change still shows
+
 ## Unreleased
+
+- **Chat from your Android phone through your Mac** *(macOS, GitHub build)* — with its own switch, off by default: the phone talks to the model your Mac's chat uses, with the Mac's key, which never leaves it. Text only
+- **Your Android phone sees more of your Mac** *(macOS, GitHub build)* — Mochi's outfit follows the Mac's, and new switches in Settings → Android phone (all off by default) show the files an agent changed, last week's recap and the service cards you tick
+- **Start a task and search your memory from your Android phone** *(macOS, GitHub build)* — Settings → Android phone has two new switches, both off by default: the phone can start Claude Code, Codex, Cursor Agent or Antigravity in a project you worked in lately, and search your memory (it gets titles and short excerpts, never a whole conversation)
+- **Yandex Music pill** *(macOS, GitHub build)* — title and artist, a progress bar you drag to seek, play/pause and previous/next, read from the system's Now Playing (no permission, no account; no cover or volume), and Mochi dances while it plays
+- **Mochis: memory and Ship Log work again** *(Memory, Mochis)* — the hourly memory and the Mochis now find Claude Code where its installer puts it (`~/.local/bin`) even when the background task's PATH leaves it out: every session had been failing with `spawnSync claude ENOENT`, so the memory stopped growing and Ship Log had nothing to write from
+- **Ship Log and the briefs read what was merged on GitHub** — the commits of the week are read from the remote's default branch after a fetch, not only from your local copy, which is often behind
+- **A failed Mochi says why** — the error Claude Code writes in its reply is shown instead of an empty `claude a échoué (1) :`, in your language; when your Claude login has expired, Coucou says so and how to fix it (`claude`, then `/login`) (#1336)
+- **The memory keeps out brain's own sessions** *(Memory)* — the conversations brain has with Claude to digest your memory or run a Mochi are never digested themselves, even when their marker sits too far in the file: they're recognised by their temporary folder. A memory that took some in is cleaned at the next ingestion: their pages go, and so do the memories only they brought, even when a session was digested more than once (coucou-brain 0.15.8)
+- **The Telegram and WhatsApp recap no longer asks for blind taps** *(Mochis)* — the morning recap had up to eight *Open the PR* and *Post the reply* buttons that didn't say which PR or what text they'd post. It now has one button, **See what's waiting**, that sends the newest ten, each with its PR or issue, the text it would post and its own buttons; the rest are counted and wait in Coucou. `/waiting` does the same
+- **What waits for a click clears itself** *(Mochis)* — a review or a reply for a PR or an issue that was closed or merged, PRs to close that are all closed already, an older proposal for the same PR as a newer one, and anything older than a week are dropped on their own, once an hour, as if you had clicked Discard: nothing is posted. Mochis that run in the Coucou Cloud are cleaned too, and the Cloud drops them as well. `brain mochi prune` does it now and says what still waits (coucou-brain 0.15.10)
+- **Your iPhone with your Windows or Linux PC** — Botan on iPhone now pairs with Coucou on a PC, like Coucou for Android does: on the PC, Settings › Phone, turn the link on and show the pairing code, then scan it with the iPhone's Camera app. The PC's agents show up in Botan next to your Mac's, and you allow (Face ID) or deny their requests and answer their questions from the phone. It goes straight over your Wi-Fi, end to end with the PC's pinned certificate, while Botan is open; Botan finds the PC again if its address changes. The PC's settings page is now called Phone
+- **The memory finds what you did with the other AIs** *(coucou-brain 0.16.0)* — the search now reads Codex, Gemini CLI and Qwen Code sessions on your computer, and `brain import` takes a ChatGPT or DeepSeek export as well as Claude's; `brain search --source` filters on each of them
+- **The memory plugs into every AI** *(coucou-brain 0.16.0)* — `brain connect` adds the memory (its MCP server) to Claude Code (with its hooks), Claude Desktop, Codex, Cursor, Gemini CLI, Antigravity, Qwen Code, Windsurf, OpenCode and VS Code. It shows the change first, and writes only with `--yes`, after a dated backup. brain also runs on Windows now: `claude.cmd` from npm works, and the Coucou app wakes the Mochis there
 
 <!-- Kept for the release that comes out with Botan, the device, and the iPhone app's 3.0 (Coucou & Botan):
 
@@ -54,6 +69,30 @@ Fixes:
 - **Mochi on the desktop stays above your windows** after he flies back (#1252 by @tatsuki26)
 - **An island opened by an alert folds again** after the auto-close delay (#1253 by @tatsuki26)
 - **Coucou finds brain when Node comes from nvm** with a short default alias such as `22` (#1254 by @nicolas-de-letter)
+
+## Windows and Linux 0.8.3 — December 10, 2026
+
+- **Memory › Graph no longer stays black** — the black hole is traced at 320 pixels at most and every third frame, a slow graphics card halves it, a software renderer or a lost GPU context gets the plain shadow, and anything that breaks the drawing is said over the galaxy instead of leaving it black
+- **Memory › Sources › Reading depth** — search only, live digest (Claude sums up each new conversation into memories), or full backfill (your past conversations too, a few a day): the memories and the Graph fill up from there, as on the Mac
+- **Connecting Claude Code when its settings are already right** — when the hooks are already in settings.json but the coucou-brain server isn't in Claude Code's own list, Connect says so and adds it with `claude mcp add`, instead of showing nothing to change and staying unconnected
+
+## Windows and Linux 0.8.2 — December 10, 2026
+
+- **Settings › Phone, laid out like the Mac's** — cards of settings, each with its title and what it does on the left and its switch on the right; the pairing code and its notes in their own card; the services and the chat models as orange ticks instead of the system's blue boxes. Nothing changes in what the page does
+
+## Windows and Linux 0.8.1 — December 10, 2026
+
+- **Memory › Graph** — your memory as a galaxy around a black hole (you), as on the Mac: your projects, your conversations and what was retained from them, linked. Drag to turn around it, scroll or pinch to zoom, click a project to fly into it, click a star to open its page; **Home** sums it all up, **Memories** lists and filters them
+- **Memory › Copies** — what you copy, kept at hand: the last 30 copies stay in memory only, **Keep** saves one on the PC, and Claude can sum a kept text up or correct it. What password managers mark as not to be watched (Windows) and Coucou's own pastes are left out; *Watch the clipboard* turns it off
+
+## Windows and Linux 0.8.0 — December 10, 2026
+
+- **The Coucou window, laid out like the Mac's** — the sidebar has Flow, Mail *(Windows)*, the Mochis and Memory, one section open at a time; every setting sits behind **Settings** at its foot, which slides the sidebar to the Settings menu (General, Flow, Agents, Integrations, Mail, Memory) with its way back; **Plans** shines at the top. The search field still finds any setting
+- **Memory** — search everything you did with your AIs: Claude Code, claude.ai, Codex, Gemini CLI, Qwen Code, and ChatGPT or DeepSeek exports, with a filter per source and the conversation beside the results. **Patterns** shows the topics and errors that keep coming back and what Claude created, **Usage** which memories your agents actually use. Coucou installs coucou-brain with npm on your click (and Node.js with winget when it's missing), reads your conversations once, then keeps the memory up to date every 15 minutes while it runs. Everything stays on your PC
+- **Your memory in every AI** — Memory › Sources plugs it into Claude Code, Claude Desktop, Codex, Cursor, Gemini CLI, Antigravity, Qwen Code, Windsurf, OpenCode and VS Code: Coucou shows the change to the AI's settings file, writes it only after your click, and keeps a dated backup. ChatGPT, DeepSeek and claude.ai come in with their data export
+- **The Mochis** — hire ready-made Mochis (PR Reviewer, Night Shift, CI Fixer, Prod Watch…), turn them on, run them now; they wake up on their own, and what they propose waits in **Results** with the text they would post: nothing is posted on GitHub without your click. **Cloud** signs in with GitHub and keeps them working while the PC sleeps, on your Anthropic key
+- **Plans** — the offers, compared, with the questions people ask before they pay; payment goes through Stripe in your browser
+- **Yandex Music pill** *(Windows)* — the same pill and card, cover included, read from the system media controls; the volume comes from the Windows mixer; **Open Yandex Music** goes through its `yandexmusic:` link, else **Get Yandex Music** opens its download page
 
 ## Windows and Linux 0.7.0 — December 4, 2026
 

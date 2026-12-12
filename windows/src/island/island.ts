@@ -16,6 +16,7 @@ import {
 import { Sound } from "../core/sound";
 import { State, type AgentTask } from "../core/state";
 import { SPOTIFY_ID, Spotify, islandDances } from "../core/spotify";
+import { YANDEX_MUSIC_ID, yandexIslandDances } from "../core/yandex-music";
 import { BotEngine, MOOD_ACTS, hexToRGB } from "../mochi/engine";
 import { Greeting } from "../mochi/greeting";
 import {
@@ -297,6 +298,7 @@ export class Island {
         else if (task.id === "integration_whatsapp") void Bridge.whatsappOpenApp();
         else if (task.id === "integration_gitea") void Bridge.openGitea();
         else if (task.id === SPOTIFY_ID) void Bridge.spotifyOpen();
+        else if (task.id === YANDEX_MUSIC_ID) void Bridge.yandexMusicOpen();
         else if (urls[task.id]) void Bridge.openUrl(urls[task.id]);
       },
       openUrl: (url) => {
@@ -1698,13 +1700,14 @@ export class Island {
       this.noteActivity();
     }
     this.musicWas = State.musicPlaying;
-    this.engine.setDancing(islandDances({
+    const dance = {
       music: State.musicPlaying,
       state: this.engine.state,
       mode: State.mode,
       view: State.view,
       focusId: State.focusTask?.id,
-    }));
+    };
+    this.engine.setDancing(islandDances(dance) || yandexIslandDances({ ...dance, music: State.yandexMusicPlaying }));
 
     this.engine.update(dt);
     // Cleared in device pixels, the whole canvas. At a fractional scale (150 %)

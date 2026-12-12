@@ -1,4 +1,4 @@
-// Language changes must redraw the Coucou window: fork, the settings draw all of it.
+// Language changes must update the existing sidebar as well as its page.
 import { beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
@@ -38,11 +38,11 @@ window.addEventListener = () => {};
 
 const { h } = await import("../src/views/dom.ts");
 const { onLanguageChange, setLanguage, t } = await import("../src/i18n/i18n.ts");
-const { FLOW_PAGES, NOTCH_PAGES, startHub } = await import("../src/hub/shell.ts");
-const pages = [...FLOW_PAGES, ...NOTCH_PAGES];
+const { FLOW_PAGES, MEMORY_PAGES, MOCHI_PAGES, NOTCH_PAGES, startHub } = await import("../src/hub/shell.ts");
 const settle = () => new Promise((resolve) => setImmediate(resolve));
-/** The sidebar button of Notch → General (Mochi's room comes before it). */
-const GENERAL = pages.findIndex((page) => page.id === "general");
+/** The sidebar's own pages, in order: Flow, then the Mochis, then Memory (Mail is Windows only). */
+const MAIN = [...FLOW_PAGES, ...MOCHI_PAGES, ...MEMORY_PAGES];
+const GENERAL = NOTCH_PAGES.find((page) => page.id === "general");
 
 beforeEach(() => {
   setLanguage("en");
@@ -53,39 +53,63 @@ async function openHub() {
   const root = dom.root();
   const hub = await startHub(root, {
     version: "test",
-    flowPages: {},
-    renderNotch: async (page, container, ctx) => {
-      container.append(h("h1", { text: pages.find((p) => p.id === page).title() }), ctx.statusLine);
-    },
+    flowPages: Object.fromEntries(FLOW_PAGES.map((page) => [page.id, (container) => {
+      container.append(h("h1", { text: page.title() }));
+    }])),
+    renderNotch: async () => {},
   });
+  // The fake DOM keeps no input value: the settings search field starts empty.
+  for (const input of root.find(".hub-search-input")) input.value = "";
   // The settings entry point wires language changes to this public method.
   const off = onLanguageChange(() => hub.redraw());
-  return { root, hub, off };
+  return { root, hub, off, buttons: root.find(".hub-item") };
 }
 
-test("the window opens on General, with no sidebar of its own", async () => {
-  const { root, hub, off } = await openHub();
+test("language redraw relabels sidebar nodes and preserves selection and navigation", async () => {
+  const { root, hub, off, buttons } = await openHub();
   try {
+    const logo = root.find(".hub-brand")[0].find("CANVAS")[0];
+    assert.deepEqual(buttons.map((button) => button.textContent), MAIN.map((page) => page.title()));
+    // Every setting is behind the Settings button: the sidebar slides to its menu.
+    root.find(".hub-settings-btn")[0].fire("click");
+    await settle();
+    const settings = root.find(".hub-item");
+    const general = settings.find((button) => button.textContent === GENERAL.title());
+    assert.ok(general, "General is in the Settings menu");
+    assert.equal(root.find(".hub-back").length, 1, "the Settings menu has its way back");
+    general.fire("click");
+    await settle();
     assert.equal(hub.current(), "general");
-    assert.equal(root.find(".hub-side").length, 0);
     assert.equal(root.find("H1")[0].textContent, "General");
-  } finally {
-    off();
-  }
-});
-
-test("a language change redraws the page on screen and saves nothing", async () => {
-  const { root, hub, off } = await openHub();
-  try {
+    const labels = settings.map((button) => button.find("SPAN")[0]);
+    const heads = root.find(".hub-sec");
     calls.length = 0;
+
     for (const language of ["fr", "ar", "en"]) {
       setLanguage(language);
       await settle();
-      assert.equal(hub.current(), "general");
-      assert.equal(root.find("H1")[0].textContent, t("General"));
+      assert.deepEqual(root.find(".hub-item"), settings, "keep the existing buttons");
+      assert.deepEqual(settings.map((button) => button.find("SPAN")[0]), labels);
+      assert.equal(general.textContent, t("General"));
+      assert.deepEqual(root.find(".hub-sec"), heads, "keep the existing section headers");
+      assert.equal(heads[0].textContent, t("General"));
+      assert.equal(root.find(".hub-back")[0].textContent, t("Settings"));
       assert.equal(root.find(".hub-status")[0].textContent, t("Dictation is off"));
+      assert.equal(root.find(".hub-brand")[0].find("CANVAS")[0], logo);
+      assert.equal(hub.current(), "general");
+      assert.deepEqual(settings.filter((button) => button.classList.contains("on")), [general]);
+      assert.equal(root.find("H1")[0].textContent, t("General"));
+      assert.equal(document.documentElement.dataset.dir, language === "ar" ? "rtl" : "ltr");
     }
     assert.deepEqual(calls, [], "redrawing must not save settings or request data");
+    // The way back returns to the pages, and their clicks still work.
+    root.find(".hub-back")[0].fire("click");
+    await settle();
+    const main = root.find(".hub-item");
+    assert.deepEqual(main.map((button) => button.textContent), MAIN.map((page) => page.title()));
+    main[0].fire("click");
+    await settle();
+    assert.equal(hub.current(), "dictation", "existing click listeners still work");
   } finally {
     off();
   }
@@ -109,6 +133,20 @@ test("language redraw retains the latest dictation state and key in the status l
     assert.equal(status.textContent, english);
     assert.deepEqual(sent("flow_set_prefs"), []);
     assert.deepEqual(calls, []);
+  } finally {
+    off();
+  }
+});
+
+test("the sidebar uses the selected language on its first render", async () => {
+  setLanguage("es");
+  const { root, off, buttons } = await openHub();
+  try {
+    assert.deepEqual(buttons.map((button) => button.textContent), MAIN.map((page) => page.title()));
+    assert.equal(root.find(".hub-sec")[2].textContent, t("Memory"));
+    assert.equal(root.find(".hub-settings-btn")[0].textContent, t("Settings"));
+    assert.equal(root.find(".hub-plans")[0].textContent, t("Plans"));
+    assert.equal(root.find(".hub-status")[0].textContent, t("Dictation is off"));
   } finally {
     off();
   }

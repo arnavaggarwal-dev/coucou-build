@@ -105,6 +105,10 @@ export async function flowSettingsPage(page: HTMLElement, ctx: HubContext) {
       keyKeycap(status.keys === "wayland" ? "wayland" : flowKeyId(prefs), status.platform, !prefs.oneTapHandsFree)),
     divider(),
     row(t("Hands-free with one press"), null, toggle(prefs.oneTapHandsFree, (on) => void ctx.setPrefs((p) => (p.oneTapHandsFree = on)).then(() => ctx.navigate("flowsettings")))),
+    // Fork: the words in the pill as you speak (flow/stream.rs).
+    divider(),
+    row(t("Live transcription"), t("Words appear in the pill as you speak, and the paste comes faster when you let go. Uses more of the processor while you talk."),
+      toggle(prefs.stream, (on) => void ctx.setPrefs((p) => (p.stream = on)))),
     divider(),
     row(t("Paste the last dictation again"), t("When the words went to the wrong place."), button(t("Paste again"), () => void FlowBridge.pasteAgain(), "", true)),
     divider(),
@@ -196,7 +200,7 @@ export async function flowSettingsPage(page: HTMLElement, ctx: HubContext) {
  * The keys of a shortcut of one's own, and "Record": press the keys together
  * (Alt + Shift + F, Left Ctrl…), let go, and they are kept. Esc cancels.
  */
-export function shortcutRecorder(combo: string[], platform: "windows" | "linux", onDone: (combo: string[]) => void): HTMLElement {
+function shortcutRecorder(combo: string[], platform: "windows" | "linux", onDone: (combo: string[]) => void): HTMLElement {
   const cap = keycap(combo.length ? keyLabel(`custom:${combo.join("+")}`, platform) : "—");
   const record = button(t("Record"), () => start(), "", true);
   const el = h("div", { style: "display:flex;align-items:center;gap:8px" }, cap, record);

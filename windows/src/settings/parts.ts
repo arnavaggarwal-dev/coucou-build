@@ -1,7 +1,6 @@
 // Small pieces every settings section draws with.
 
 import { h } from "../views/dom";
-import { t } from "../i18n/i18n";
 
 export function statusDot(ok: boolean): HTMLElement {
   return h("i", { class: "dot", style: `background:${ok ? "#22c55e" : "#f4505e"}` });
@@ -16,49 +15,11 @@ export function renderDiff(text: string): HTMLElement {
   return box;
 }
 
-/** An on/off switch, announced as one. */
-export function toggle(on: boolean, onChange: (v: boolean) => void): HTMLButtonElement {
-  const el = h("button", { class: on ? "switch on" : "switch", role: "switch", "aria-checked": String(on) });
-  el.addEventListener("click", () => {
-    const next = !el.classList.contains("on");
-    el.classList.toggle("on", next);
-    el.setAttribute("aria-checked", String(next));
-    onChange(next);
-  });
-  return el;
-}
-
-type Part = Node | string | null | undefined | false;
-
-/** A card: its heading (none when ""), an optional description, then its settings. */
-export function card(title: string, desc: string | null, ...children: Part[]): HTMLElement {
-  return h("section", {},
-    title ? h("h2", {}, h("span", { text: title })) : null,
-    desc ? h("div", { class: "hint", text: desc }) : null,
-    ...children,
-  );
-}
+// Fork: the wardrobe's mode and the media models' form (settings/fork.ts).
 
 let uid = 0;
 
-/**
- * One setting: its name and a short description on the left, its control on
- * the right. Switches, fields and lists without a label of their own are
- * labelled by the name.
- */
-export function item(label: string, desc: string | Node | null, ...controls: Part[]): HTMLElement {
-  const id = `setting-${++uid}`;
-  for (const c of controls) {
-    if (!(c instanceof HTMLElement) || c.hasAttribute("aria-label") || c.hasAttribute("aria-labelledby")) continue;
-    if (c.classList.contains("switch") || /^(INPUT|SELECT)$/.test(c.tagName)) c.setAttribute("aria-labelledby", id);
-  }
-  const about = typeof desc === "string" ? h("div", { class: "item-desc", text: desc }) : desc;
-  if (about instanceof HTMLElement) about.classList.add("item-desc");
-  return h("div", { class: "item" },
-    h("div", { class: "item-text" }, h("div", { class: "item-label", id, text: label }), about),
-    h("div", { class: "item-ctl" }, ...controls),
-  );
-}
+type Part = Node | string | null | undefined | false;
 
 /** What most people never change, folded away under a labelled disclosure. */
 export function disclosure(summary: string, ...children: Part[]): HTMLDetailsElement {
@@ -66,10 +27,6 @@ export function disclosure(summary: string, ...children: Part[]): HTMLDetailsEle
     h("summary", { text: summary }),
     h("div", { class: "disclosure-body" }, ...children),
   );
-}
-
-export function advanced(...children: Part[]): HTMLDetailsElement {
-  return disclosure(t("Advanced"), ...children);
 }
 
 /** Two to four choices side by side: native radios, so arrow keys move between them. */

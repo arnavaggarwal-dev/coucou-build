@@ -12,6 +12,7 @@ import {
 } from "../core/shortcuts";
 import { DEFAULT_MOCHI_NAMES, DEFAULT_SETTINGS, type Settings } from "../core/state";
 import { closedIsland } from "../core/closed";
+import type { UpdateStatus } from "../core/update";
 import { SOUND_NAMES } from "../core/sound";
 import {
   MAX_DECLARED, PILL_CATEGORIES, availablePills, chooseMainPill, isComingSoon, mainPillChoices,
@@ -25,22 +26,19 @@ import {
   OUTFIT_KEYS, OUTFIT_SELECTIONS, WARDROBE_STRINGS, seasonalOutfit,
   type OutfitSelection,
 } from "../mochi/wardrobe";
-import { FLOW_PAGES, MAIL_PAGES, startHub, type HubContext, type PageId } from "../hub/shell";
-import { normalize } from "../hub/search";
+import { startHub, type PageId } from "../hub/shell";
 import { FLOW_PAGE_RENDERERS } from "../hub/pages";
 import { claudeModelControl } from "./claude-models";
 import { agentsSection } from "./agents";
 import { phoneSection } from "./phone";
 import { whatsappSection } from "./whatsapp";
-import { updateRows, updatesListener } from "./updates";
-import type { UpdateStatus } from "../core/update";
 import { WHATSAPP_ID } from "../core/whatsapp";
+import { updateRows, updatesListener } from "./updates";
 import { colorDot } from "./colors";
+import { renderDiff, statusDot } from "./parts";
 import {
   forkSettingsChanged, mediaModelsSection, nameInput, wardrobeSection, type ForkContext, type OutfitChoice,
 } from "./fork";
-import { advanced, card, item, renderDiff, statusDot, toggle } from "./parts";
-import { flowCards, openAtLaunchItem, voiceCards } from "./flow";
 import {
   LANGUAGES, N_, isRtl, onLanguageChange, resolveLanguage, setLanguage, systemLanguages, t, tn,
 } from "../i18n/i18n";
@@ -54,11 +52,9 @@ let settings: Settings = { ...DEFAULT_SETTINGS };
 let version = "";
 
 const windowRoot = document.getElementById("hub")!;
-/** Where the Settings page draws its layout. */
+/** Where the Notch page being shown draws its sections. */
 let root: HTMLElement = windowRoot;
 let hub: { redraw(): void; current(): PageId } | null = null;
-/** The Coucou window's context: Flow's and « OK Coucou »'s settings save through it. */
-let hubCtx: HubContext | null = null;
 
 /** How fork.ts reads and saves the settings, which are replaced on every outside save. */
 const fork: ForkContext = {
@@ -74,6 +70,24 @@ async function save() {
 function pickColor(next: Record<string, string>) {
   settings.pillColors = next;
   void save();
+}
+
+// ── Reusable bits ─────────────────────────────────────────────────────────────
+
+function toggle(on: boolean, onChange: (v: boolean) => void): HTMLElement {
+  const el = h("button", { class: on ? "switch on" : "switch", "aria-pressed": on });
+  el.addEventListener("click", () => {
+    const next = !el.classList.contains("on");
+    el.classList.toggle("on", next);
+    onChange(next);
+  });
+  return el;
+}
+
+/** Shows a switch made by toggle() as on or off, without calling its onChange. */
+function setSwitch(el: HTMLElement, on: boolean) {
+  el.classList.toggle("on", on);
+  el.setAttribute("aria-pressed", String(on));
 }
 
 // ── Changes to Claude Code's settings.json ────────────────────────────────────
@@ -204,6 +218,15 @@ function claudeSection(status: HookStatus): HTMLElement {
           ? t("Coucou is hooked into your Claude Code sessions. Tool calls, questions and permission requests show up in the island, and you can answer them there.")
           : t("Install the hooks to see your Claude Code sessions in the island and approve permissions without leaving what you are doing."),
       }),
+      h("div", { class: "row" },
+        h("label", { text: "settings.json" }),
+        h("span", { class: "path", text: status.settingsPath }),
+      ),
+      h("div", { class: "row" },
+        h("label", { text: t("Relay") }),
+        h("span", { class: "path", text: status.hookPath }),
+        statusDot(status.hookReady),
+      ),
     );
 
     if (!status.hookReady) {
@@ -239,21 +262,7 @@ function claudeSection(status: HookStatus): HTMLElement {
         onclick: () => void reviewChange(body, HOOKS_CHANGE, false, redraw, () => void rebuild()),
       }));
     }
-    body.append(
-      actions,
-      // Where things live: wanted when something goes wrong, not every day.
-      advanced(
-        h("div", { class: "row" },
-          h("label", { text: "settings.json" }),
-          h("span", { class: "path", text: status.settingsPath }),
-        ),
-        h("div", { class: "row" },
-          h("label", { text: t("Relay") }),
-          h("span", { class: "path", text: status.hookPath }),
-          statusDot(status.hookReady),
-        ),
-      ),
-    );
+    body.append(actions);
   }
 
   draw();
@@ -336,33 +345,37 @@ function planSection(status: HookStatus): HTMLElement {
       }
     });
     body.append(
-      item(PLAN_SETTINGS_TEXT.showClaude, `${PLAN_SETTINGS_TEXT.claude} ${PLAN_SETTINGS_TEXT.claudeCli}`, sw),
-      item(PLAN_SETTINGS_TEXT.showClaudeCompact, null, swCompact),
+      h("div", {
+        class: "hint",
+        text: PLAN_SETTINGS_TEXT.claude,
+      }),
+      h("div", { class: "hint", text: PLAN_SETTINGS_TEXT.claudeCli }),
+      h("div", { class: "row" }, h("label", { text: PLAN_SETTINGS_TEXT.showClaude }), sw),
+      h("div", { class: "row" }, h("label", { text: PLAN_SETTINGS_TEXT.showClaudeCompact }), swCompact),
+      h("div", { class: "row" },
+        h("label", { text: t("Relay") }),
+        statusDot(status.planRelayInstalled),
+        h("span", { class: "hint", text: status.planRelayInstalled ? t("installed") : t("not installed") }),
+        status.planRelayInstalled
+          ? h("button", {
+              class: "danger",
+              text: t("Uninstall relay…"),
+              onclick: () => void reviewChange(body, STATUS_LINE_CHANGE, false, redraw, () => void rebuild()),
+            })
+          : h("button", {
+              class: "primary",
+              text: t("Install relay…"),
+              onclick: () => void reviewChange(body, STATUS_LINE_CHANGE, true, redraw, () => void rebuild()),
+            }),
+      ),
       // Codex: nothing to install, Coucou asks the Codex CLI when the pill shows.
-      item(PLAN_SETTINGS_TEXT.showCodex, PLAN_SETTINGS_TEXT.codex,
+      h("div", { class: "hint", text: PLAN_SETTINGS_TEXT.codex }),
+      h("div", { class: "row" },
+        h("label", { text: PLAN_SETTINGS_TEXT.showCodex }),
         toggle(settings.showCodexPlanInNotch, (on) => {
           settings.showCodexPlanInNotch = on;
           void save();
         }),
-      ),
-      // The switch above installs the relay when it needs to; by hand is for fixing things.
-      advanced(
-        h("div", { class: "row" },
-          h("label", { text: t("Relay") }),
-          statusDot(status.planRelayInstalled),
-          h("span", { class: "hint", text: status.planRelayInstalled ? t("installed") : t("not installed") }),
-          h("span", { class: "spacer" }),
-          status.planRelayInstalled
-            ? h("button", {
-                class: "danger",
-                text: t("Uninstall relay…"),
-                onclick: () => void reviewChange(body, STATUS_LINE_CHANGE, false, redraw, () => void rebuild()),
-              })
-            : h("button", {
-                text: t("Install relay…"),
-                onclick: () => void reviewChange(body, STATUS_LINE_CHANGE, true, redraw, () => void rebuild()),
-              }),
-        ),
       ),
     );
   }
@@ -556,9 +569,7 @@ function activePillsSection(connected: Record<string, boolean>): HTMLElement {
     }
     const why = hint(def);
     el.append(h("span", { class: "state", text: why ?? "" }));
-    const sw = h("button", {
-      class: on ? "switch on" : "switch", role: "switch", "aria-checked": String(on), "aria-label": def.name,
-    }) as HTMLButtonElement;
+    const sw = h("button", { class: on ? "switch on" : "switch" }) as HTMLButtonElement;
     sw.disabled = full;
     sw.addEventListener("click", () => {
       const next = toggleDeclared(settings, def.id);
@@ -591,7 +602,8 @@ function activePillsSection(connected: Record<string, boolean>): HTMLElement {
     {},
     h("h2", {}, h("span", { text: t("Active pills") })),
     h("div", { class: "hint", text: t("Choose the tools you use. Coucou only shows what you declare here.") }),
-    item(t("Main tool"), slots, main),
+    slots,
+    h("div", { class: "row" }, h("label", { text: t("Main tool") }), main),
     groups,
   );
 }
@@ -700,7 +712,7 @@ function chatProvidersSection(
         ),
         input, saveBtn, removeBtn, dotEl,
       ),
-      h("div", { class: "hint row-hint", text: t("Key from {site}", { site: def.where }) }),
+      h("div", { class: "hint", style: "margin:-4px 0 0 144px", text: t("Key from {site}", { site: def.where }) }),
     );
   }
   return h(
@@ -752,18 +764,9 @@ function localSection(customKey: boolean): HTMLElement {
     h("div", { class: "hint", text: CHAT_STRINGS.localHint }),
     body,
   );
-  // Any OpenAI-compatible server is for the few who run one: folded away
-  // unless it is connected. The fold stays as the user left it across redraws.
-  const custom = advanced();
-  const customBody = custom.lastElementChild!;
   const redraw = () => {
     clear(body);
-    clear(customBody);
-    for (const id of Object.keys(LOCAL) as LocalId[]) {
-      (id === "custom" ? customBody : body).append(serverBlock(id));
-    }
-    if (settings.customUrl) custom.open = true;
-    body.append(custom);
+    for (const id of Object.keys(LOCAL) as LocalId[]) body.append(serverBlock(id));
   };
 
   function serverBlock(id: LocalId): HTMLElement {
@@ -920,7 +923,9 @@ const INTEGRATIONS: IntegrationDef[] = [
     fields: [{ key: "calcom-api-key", label: N_("API key"), placeholder: "cal_…", secret: true }] },
   // Nothing to enter: Spotify is read from the OS (src-tauri/src/spotify.rs).
   { id: "integration_spotify", name: "Spotify", color: "#1DB954", fields: [] },
-  // Nothing to enter either: the Windows media controls (Windows only, music.rs).
+  // Nothing to enter: Yandex Music is read from the OS (src-tauri/src/yandex_music.rs).
+  { id: "integration_yandex_music", name: N_("Yandex Music"), color: "#FFEE00", fields: [] },
+  // Fork, nothing to enter either: the Windows media controls (Windows only, music.rs).
   { id: "integration_music", name: "Music", color: "#FA2D48", fields: [] },
 ];
 
@@ -936,7 +941,7 @@ function declaredChanged() {
 
 function integrationsSection(present: Record<string, boolean>): HTMLElement {
   const note = h("div", { class: "hint" });
-  const list = h("div", { class: "integration-list" });
+  const list = h("div", { style: "display:flex;flex-direction:column;gap:14px" });
 
   function updateNote() {
     const used = settings.activeIntegrations.length;
@@ -947,9 +952,7 @@ function integrationsSection(present: Record<string, boolean>): HTMLElement {
   const offered = new Set(availablePills().map((p) => p.id));
   for (const def of INTEGRATIONS.filter((d) => offered.has(d.id))) {
     const active = settings.activeIntegrations.includes(def.id);
-    const sw = h("button", {
-      class: active ? "switch on" : "switch", role: "switch", "aria-checked": String(active), "aria-label": def.name,
-    });
+    const sw = h("button", { class: active ? "switch on" : "switch" });
     sw.addEventListener("click", () => {
       const on = settings.activeIntegrations.includes(def.id);
       if (on) {
@@ -959,12 +962,11 @@ function integrationsSection(present: Record<string, boolean>): HTMLElement {
         settings.activeIntegrations = [...settings.activeIntegrations, def.id];
       }
       sw.classList.toggle("on", !on);
-      sw.setAttribute("aria-checked", String(!on));
       declaredChanged();
     });
 
     const rows = h("div", { style: "display:flex;flex-direction:column;gap:6px;flex:1 1 auto;min-width:0" });
-    // This coloured Mochi's name first, then its keys.
+    // Fork: this coloured Mochi's name first, then its keys.
     rows.append(
       h("div", { class: "row" },
         h("label", { style: "min-width:104px", text: "Mochi's name" }),
@@ -1000,7 +1002,6 @@ function integrationsSection(present: Record<string, boolean>): HTMLElement {
           input.value = "";
           input.placeholder = value ? CHAT_STRINGS.stored : field.placeholder;
           dotEl.style.background = value ? "#22c55e" : "#f4505e";
-          setState();
         } catch {
           dotEl.style.background = "#f5a524";
         }
@@ -1022,22 +1023,23 @@ function integrationsSection(present: Record<string, boolean>): HTMLElement {
         hint.textContent = ok === false ? t("Not installed") : "";
       });
     }
-
-    // One line per service; its Mochi's name and keys fold out on a click.
-    const state = h("span", { class: "state" });
-    function setState() {
-      const missing = def.fields.some((f) => !present[f.key]);
-      state.textContent = missing ? t("Key not configured") : "";
+    if (def.id === "integration_yandex_music") {
+      // Same as Spotify's row: said only when there is no Yandex Music to launch.
+      const hint = h("div", { class: "hint", style: "padding-top:5px" });
+      rows.append(hint);
+      void Bridge.yandexMusicInstalled().then((ok) => {
+        hint.textContent = ok === false ? t("Not installed") : "";
+      });
     }
-    setState();
+
     list.append(
-      h("div", { class: "integration" },
-        colorDot(def, "", () => settings.pillColors, pickColor),
-        h("details", { class: "disclosure" },
-          h("summary", {}, h("span", { class: "name", text: def.name }), state),
-          h("div", { class: "disclosure-body" }, rows),
+      h("div", { style: "display:flex;gap:12px;align-items:flex-start" },
+        h("div", { style: "display:flex;align-items:center;gap:8px;min-width:132px;padding-top:4px" },
+          sw,
+          colorDot(def, "", () => settings.pillColors, pickColor),
+          h("span", { style: "font-size:12.5px", text: def.name }),
         ),
-        sw,
+        rows,
       ),
     );
   }
@@ -1075,13 +1077,7 @@ function whatsappSections(): HTMLElement[] {
  */
 let generalSync: (() => void) | null = null;
 
-/** Shows a switch made by toggle() as on or off, without calling its onChange. */
-function setSwitch(el: HTMLElement, on: boolean) {
-  el.classList.toggle("on", on);
-  el.setAttribute("aria-checked", String(on));
-}
-
-function generalSection() {
+function generalSection(): HTMLElement {
   const volume = h("input", {
     type: "range", min: "0", max: "0.2", step: "0.005",
     value: String(settings.soundVolume),
@@ -1159,11 +1155,9 @@ function generalSection() {
     void save();
   });
 
-  const sw = (on: boolean, set: (v: boolean) => void) => toggle(on, (v) => { set(v); void save(); });
-  // Kept, so a change made from the island shows here too (generalSync).
-  const sound = sw(settings.soundEnabled, (v) => (settings.soundEnabled = v));
-  const openOnHover = sw(settings.openOnHover, (v) => (settings.openOnHover = v));
-  const autostart = sw(settings.autostart, (v) => (settings.autostart = v));
+  const sound = toggle(settings.soundEnabled, (v) => { settings.soundEnabled = v; void save(); });
+  const openOnHover = toggle(settings.openOnHover, (v) => { settings.openOnHover = v; void save(); });
+  const autostart = toggle(settings.autostart, (v) => { settings.autostart = v; void save(); });
   generalSync = () => {
     setSwitch(sound, settings.soundEnabled);
     setSwitch(openOnHover, settings.openOnHover);
@@ -1177,53 +1171,76 @@ function generalSection() {
   volume.addEventListener("blur", () => generalSync?.());
   autoClose.addEventListener("blur", () => generalSync?.());
 
-  return {
-    general: [
-      card("", null,
-        item(t("Language"), null, languageSelect()),
-        item(t("Launch at startup"), null, autostart),
-        hubCtx ? openAtLaunchItem(hubCtx) : null,
-      ),
-      card("", null,
-        item(t("Sound"), null, volume, sound),
-        // Your own sounds: for the few who make them.
-        advanced(
-          h("div", { class: "hint", text: t("Drop a file named like one of Mochi's sounds (finish.wav, approval.mp3, greet.m4a…) in the sounds folder to replace it, then Reload.") }),
-          h("div", { class: "row" }, soundsFolder, reloadSounds, customCount),
-        ),
-      ),
-      recapCard(),
-      // Fork: tells when an official release is out, never installs one over this
-      // build (update.rs FORK_BUILD), so the rows offer the GitHub page only.
-      card("", null, ...updateRows(toggle, version)),
-    ],
-    island: card(t("Behavior"), null,
-      item(t("Open on hover"), t("Hovering the island opens it; it folds again shortly after the pointer leaves. Click inside to keep it open."),
-        openOnHover),
-      item(t("Open for every pill’s alerts"), t("When a pill other than the one shown finishes or hits an error, the notch shows it for a moment, then the pill you had comes back."),
-        sw(settings.alertsFromAllPills, (v) => (settings.alertsFromAllPills = v))),
-      item(t("Clicking an agent opens its window"), t("A click on a session's pill brings its terminal or editor forward, as Open terminal does."),
-        sw(settings.clickOpensWindow, (v) => (settings.clickOpensWindow = v))),
-      item(t("Auto-close"), t("seconds after you leave the island"), autoClose),
-      item(t("Show clock in the island"), t("The date and the time in the middle of the island when it is compact."),
-        sw(settings.showClock, (v) => (settings.showClock = v))),
-      item(t("Closed island shows"), t("A PC has no notch: once closed, a small island stays at the top of the screen. Hover it to bring Coucou back. Hidden, move the pointer to the very top of the screen."), closed),
-      item("Keep island visible", "stays compact at the top instead of hiding",
-        sw(settings.keepVisible ?? false, (v) => (settings.keepVisible = v))),
-      item(t("Island lives on"), null, screen),
+  return h(
+    "section",
+    {},
+    h("h2", {}, h("span", { text: t("General") })),
+    h("div", { class: "row" },
+      h("label", { text: t("Sound") }),
+      sound,
+      volume,
     ),
-    mochi: card("", null,
-      item("Mochi's name", "What the chat calls itself, and the name on the main Mochi's pill when nothing runs.",
-        nameInput(settings.mochiName ?? "", t("Mochi"), (v) => { settings.mochiName = v; }, fork.save)),
-      item("Quick screenshot", "Ctrl+drag Mochi out: skip his scan and capture 0.2 s after the drop",
-        sw(settings.quickScan ?? false, (v) => (settings.quickScan = v))),
+    h("div", { class: "row" }, soundsFolder, reloadSounds, customCount),
+    h("div", { class: "hint", text: t("Drop a file named like one of Mochi's sounds (finish.wav, approval.mp3, greet.m4a…) in the sounds folder to replace it, then Reload.") }),
+    h("div", { class: "row" },
+      h("label", { text: t("Open on hover") }),
+      openOnHover,
     ),
-    // Dictation: the chat's mic, with the speech-to-text model below.
-    voice: card("", null,
-      item("Keep the mic on", "after a spoken question, listen again once the reply is in",
-        sw(settings.keepMicOn ?? false, (v) => (settings.keepMicOn = v))),
+    h("div", { class: "hint", text: t("Hovering the island opens it; it folds again shortly after the pointer leaves. Click inside to keep it open.") }),
+    h("div", { class: "row" },
+      h("label", { text: t("Open for every pill’s alerts") }),
+      toggle(settings.alertsFromAllPills, (v) => { settings.alertsFromAllPills = v; void save(); }),
     ),
-  };
+    h("div", { class: "hint", text: t("When a pill other than the one shown finishes or hits an error, the notch shows it for a moment, then the pill you had comes back.") }),
+    h("div", { class: "row" },
+      h("label", { text: t("Clicking an agent opens its window") }),
+      toggle(settings.clickOpensWindow, (v) => { settings.clickOpensWindow = v; void save(); }),
+    ),
+    h("div", { class: "hint", text: t("A click on a session's pill brings its terminal or editor forward, as Open terminal does.") }),
+    h("div", { class: "row" },
+      h("label", { text: t("Show clock in the island") }),
+      toggle(settings.showClock, (v) => { settings.showClock = v; void save(); }),
+    ),
+    h("div", { class: "hint", text: t("The date and the time in the middle of the island when it is compact.") }),
+    h("div", { class: "row" },
+      h("label", { text: t("Closed island shows") }),
+      closed,
+    ),
+    h("div", { class: "hint", text: t("A PC has no notch: once closed, a small island stays at the top of the screen. Hover it to bring Coucou back. Hidden, move the pointer to the very top of the screen.") }),
+    // Fork: the compact island never times out to closed.
+    h("div", { class: "row" },
+      h("label", { text: "Keep island visible" }),
+      toggle(settings.keepVisible ?? false, (v) => { settings.keepVisible = v; void save(); }),
+    ),
+    h("div", { class: "hint", text: "Stays compact at the top instead of hiding, with the focused Mochi's current step or the time in its middle." }),
+    h("div", { class: "row" },
+      h("label", { text: t("Auto-close") }),
+      autoClose,
+      h("span", { class: "hint", text: t("seconds after you leave the island") }),
+    ),
+    h("div", { class: "row" },
+      h("label", { text: t("Island lives on") }),
+      screen,
+    ),
+    // Fork: Mochi's own name, and the drag-out screenshot.
+    h("div", { class: "row" },
+      h("label", { text: "Mochi's name" }),
+      nameInput(settings.mochiName ?? "", t("Mochi"), (v) => { settings.mochiName = v; }, fork.save),
+    ),
+    h("div", { class: "hint", text: "What the chat calls itself, and the name on the main Mochi's pill when nothing runs. Each coloured Mochi's name is in Settings › Integrations." }),
+    h("div", { class: "row" },
+      h("label", { text: "Quick screenshot" }),
+      toggle(settings.quickScan ?? false, (v) => { settings.quickScan = v; void save(); }),
+    ),
+    h("div", { class: "hint", text: "Ctrl+drag Mochi out: skip his scan and capture 0.2 s after the drop." }),
+    h("div", { class: "row" },
+      h("label", { text: t("Launch at startup") }),
+      autostart,
+    ),
+    ...recapRows(),
+    ...updateRows(toggle, version),
+    languageRow(),
+  );
 }
 
 /**
@@ -1331,7 +1348,7 @@ function outfitPreviews(look: OutfitChoice): { el: HTMLElement; refresh: () => v
  * system's language when Coucou has it (else English), or one of the ten.
  * Both windows and the tray switch in place, without a restart.
  */
-function languageSelect(): HTMLSelectElement {
+function languageRow(): HTMLElement {
   const select = h("select", {}) as HTMLSelectElement;
   select.append(h("option", { value: "", text: t("System") }));
   for (const { code, name } of LANGUAGES) select.append(h("option", { value: code, text: name, lang: code }));
@@ -1341,12 +1358,13 @@ function languageSelect(): HTMLSelectElement {
     void save();
     applyLanguage();
   });
-  return select;
+  return h("div", { class: "row" }, h("label", { text: t("Language") }), select);
 }
 
 // ── Shortcuts section ─────────────────────────────────────────────────────────
 
 const SHORTCUTS_UI = {
+  get title() { return t("Shortcuts"); },
   get hint() { return t("Work from any app. Click a shortcut to change it, then press the new keys — Esc cancels, Backspace removes it."); },
   get global() { return t("From anywhere"); },
   get island() { return t("In the open island"); },
@@ -1379,7 +1397,7 @@ const SHORTCUTS_UI = {
   get refused() { return t("Not set by your desktop"); },
 };
 
-function shortcutsSection(initial: ShortcutsReport | null): HTMLElement[] {
+function shortcutsSection(initial: ShortcutsReport | null): HTMLElement {
   let report = initial;
   const list = h("div", { class: "shortcut-list" });
   const feedback = h("div", {});
@@ -1543,14 +1561,23 @@ function shortcutsSection(initial: ShortcutsReport | null): HTMLElement[] {
   };
 
   draw();
-  return [
-    card(SHORTCUTS_UI.global, SHORTCUTS_UI.hint, list, blockedNote, feedback, h("div", { class: "row" }, reset)),
-    card(SHORTCUTS_UI.island, null, islandList),
-  ];
+  return h(
+    "section",
+    {},
+    h("h2", {}, h("span", { text: SHORTCUTS_UI.title })),
+    h("div", { class: "hint", text: SHORTCUTS_UI.hint }),
+    h("div", { class: "subhead", text: SHORTCUTS_UI.global }),
+    list,
+    blockedNote,
+    feedback,
+    h("div", { class: "row" }, reset),
+    h("div", { class: "subhead", text: SHORTCUTS_UI.island }),
+    islandList,
+  );
 }
 
 /** Settings → General → Weekly recap. The prefs live with the history in Rust. */
-function recapCard(): HTMLElement {
+function recapRows(): HTMLElement[] {
   const T = {
     label: t("Weekly recap"),
     keep: t("Keep a history of my coding sessions"),
@@ -1561,9 +1588,7 @@ function recapCard(): HTMLElement {
   const feedback = h("span", { class: "hint" });
   const sw = toggle(true, (v) => { void Bridge.recapSetEnabled(v); });
   void Bridge.recapPrefs().then((prefs) => {
-    if (!prefs) return;
-    sw.classList.toggle("on", prefs.enabled);
-    sw.setAttribute("aria-checked", String(prefs.enabled));
+    if (prefs) sw.classList.toggle("on", prefs.enabled);
   });
   const clearBtn = h("button", {
     class: "danger",
@@ -1578,10 +1603,22 @@ function recapCard(): HTMLElement {
       }, 2400);
     },
   }) as HTMLButtonElement;
-  return card(T.label, T.about,
-    item(T.keep, null, sw),
-    advanced(h("div", { class: "row" }, clearBtn, feedback)),
-  );
+  return [
+    h("div", { class: "row" },
+      h("label", { text: T.label }),
+      sw,
+      h("span", { class: "hint", text: T.keep }),
+    ),
+    h("div", { class: "row" },
+      h("label", {}),
+      clearBtn,
+      feedback,
+    ),
+    h("div", { class: "row" },
+      h("label", {}),
+      h("span", { class: "hint", style: "flex:1 1 0;min-width:0", text: T.about }),
+    ),
+  ];
 }
 
 // ── Language ──────────────────────────────────────────────────────────────────
@@ -1615,16 +1652,9 @@ async function main() {
   hub = await startHub(windowRoot, {
     version,
     flowPages: FLOW_PAGE_RENDERERS,
-    renderNotch: async (page, container, ctx) => {
-      // Opened on another page: its category. A redraw of the same page keeps the one on screen.
-      if (page !== notchPage) current = CATEGORY_OF[page] ?? "general";
-      // A Flow page opens Flow on its own tab.
-      if (FLOW_PAGES.some((p) => p.id === page)) flowTab.id = page === "flowsettings" ? "options" : page;
-      if (MAIL_PAGES.some((p) => p.id === page)) mailTab.id = page;
+    renderNotch: async (page, container) => {
       notchPage = page;
       root = container;
-      hubCtx = ctx;
-      await ctx.refresh();
       await render();
     },
   });
@@ -1648,85 +1678,20 @@ async function main() {
   });
 }
 
-/** The page the Coucou window asked for. */
+/** Fork: Settings › Chat, the chat's microphone. */
+function chatMicSection(): HTMLElement {
+  return h("section", {},
+    h("h2", {}, h("span", { text: "Chat microphone" })),
+    h("div", { class: "row" },
+      h("label", { text: "Keep the mic on" }),
+      toggle(settings.keepMicOn ?? false, (v) => { settings.keepMicOn = v; void save(); }),
+    ),
+    h("div", { class: "hint", text: "After a spoken question, listen again once the reply is in. Talking to the chat needs a speech-to-text model below." }),
+  );
+}
+
+/** The Notch page being shown. */
 let notchPage: PageId = "general";
-
-/** The Coucou window's pages → the category they open in this layout. */
-const CATEGORY_OF: Partial<Record<PageId, string>> = {
-  room: "room", general: "general", wardrobe: "wardrobe", pills: "pills", integrations: "pills", agents: "agents", chat: "chat",
-  flowsettings: "flow", voice: "voice", phone: "phone", shortcuts: "shortcuts",
-  dictation: "flow", notes: "flow", insights: "flow", dictionary: "flow", snippets: "flow", styles: "flow",
-  mailOverview: "mail", mailRules: "mail", mailBanned: "mail", mailVIP: "mail",
-};
-
-/** The tab on screen in Flow and in Mail; kept across redraws. "options" is Flow's settings. */
-const flowTab = { id: "dictation" };
-const mailTab = { id: "mailOverview" };
-
-/** The Coucou window's own pages as tabs, the page on screen below them. */
-function tabbedPages(ctx: HubContext, pages: [string, string][], tab: { id: string }): [HTMLElement, HTMLElement] {
-  const tabs = h("div", { class: "flow-tabs", role: "tablist" });
-  const body = h("div", { class: "flow-body" });
-  const buttons = new Map<string, HTMLElement>();
-  let token = 0;
-  const open = async (id: string) => {
-    tab.id = id;
-    for (const [other, b] of buttons) b.classList.toggle("on", other === id);
-    ctx.onLeave?.();
-    ctx.onLeave = undefined;
-    const mine = ++token;
-    const page = h("div", { class: "flow-page" });
-    if (id === "options") page.append(...flowCards(ctx));
-    else await FLOW_PAGE_RENDERERS[id as PageId]?.(page, ctx);
-    if (mine !== token) return;
-    clear(body);
-    body.append(page);
-  };
-  for (const [id, title] of pages) {
-    const b = h("button", { class: "flow-tab", role: "tab", text: title, onclick: () => void open(id) });
-    buttons.set(id, b);
-    tabs.append(b);
-  }
-  void open(pages.some(([id]) => id === tab.id) ? tab.id : pages[0][0]);
-  return [tabs, body];
-}
-
-/**
- * Fork: everything Flow in one category. Its pages (dictation, the Notetaker,
- * statistics, dictionary, snippets, styles) are tabs, the last one its
- * settings, under the line that says whether dictation is ready.
- */
-function flowPanel(ctx: HubContext): HTMLElement[] {
-  const [tabs, body] = tabbedPages(ctx, [
-    ...FLOW_PAGES.filter((p) => p.id !== "flowsettings").map((p) => [p.id, p.title()] as [string, string]),
-    ["options", t("Settings")],
-  ], flowTab);
-  return [h("div", { class: "flow-head" }, ctx.statusLine, tabs), body];
-}
-
-/** What stops the room drawn last: a redraw draws a new one. */
-let roomLeave: (() => void) | undefined;
-
-/**
- * Fork: Mochi's room as a category of its own. It gets its own context, so the
- * tabs of Flow and Mail, which hand the shared one's onLeave on, never stop it;
- * the room from the previous draw is stopped here instead.
- */
-function roomPanel(ctx: HubContext): HTMLElement[] {
-  roomLeave?.();
-  const own = Object.create(ctx) as HubContext;
-  own.onLeave = undefined;
-  roomLeave = () => own.onLeave?.();
-  const page = h("div", { class: "flow-page" });
-  void FLOW_PAGE_RENDERERS.room?.(page, own);
-  return [page];
-}
-
-/** Fork: the Mail section (Overview, Rules, Banned words, VIP) as one category. */
-function mailPanel(ctx: HubContext): HTMLElement[] {
-  const [tabs, body] = tabbedPages(ctx, MAIL_PAGES.map((p) => [p.id, p.title()] as [string, string]), mailTab);
-  return [h("div", { class: "flow-head" }, tabs), body];
-}
 
 /** Reads what the sections of the Notch page show and draws them. */
 async function render() {
@@ -1772,137 +1737,30 @@ async function render() {
   localRedraw = null;
   shortcutsListener = null;
   generalSync = null;
-  const general = generalSection();
   clear(root);
-  root.append(layout([
-    ...(hubCtx ? [
-      ["room", t("Mochi's room"), roomPanel(hubCtx)],
-    ] as [string, string, HTMLElement[]][] : []),
-    ["general", t("General"), general.general],
-    ["island", t("Island"), [general.island]],
-    ["mochi", t("Mochi"), [general.mochi]],
-    ["wardrobe", t("Wardrobe"), [wardrobeSection(fork, outfitPreviews)]],
-    ["pills", t("Pills"), [activePillsSection(connected), integrationsSection(present), ...whatsappSections()]],
-    ["agents", t("Agents"), [claudeSection(status), agentsSection(agents), planSection(status)]],
-    ["chat", t("Chat"), [subscriptionsSection(), apiSection(hasKey, claudeRelay), chatProvidersSection(chatKeys, keyChanged), localSection(customKey)]],
-    ...(hubCtx ? [
-      ["flow", "Flow", flowPanel(hubCtx)],
-      ["voice", "OK Coucou", voiceCards(hubCtx)],
-    ] as [string, string, HTMLElement[]][] : []),
-    // Mail is classic Outlook's: Windows only, its pages as tabs.
-    ...(hubCtx?.status.platform === "windows" ? [
-      ["mail", t("Mail"), mailPanel(hubCtx)],
-    ] as [string, string, HTMLElement[]][] : []),
-    ["media", t("Media and voice"), [general.voice, mediaModelsSection(fork)]],
-    ["phone", t("Android phone"), [phoneSection(settings.phoneLink ?? false, toggle, settings)]],
-    ["shortcuts", t("Shortcuts"), shortcutsSection(shortcutReport)],
-  ]));
-}
-
-// ── Layout: categories on the side, a search over every card ──────────────────
-
-/** The category on screen; kept across redraws (a language change redraws all). */
-let current = "general";
-
-function layout(panels: [id: string, title: string, cards: HTMLElement[]][]): HTMLElement {
-  const content = h("main", { class: "content" });
-  const nav = h("nav", { class: "nav", "aria-label": t("Settings") });
-  const empty = h("div", { class: "hint empty" });
-  const search = h("input", {
-    type: "search",
-    class: "search",
-    placeholder: t("Search settings"),
-    "aria-label": t("Search settings"),
-    spellcheck: "false",
-    autocomplete: "off",
-  }) as HTMLInputElement;
-
-  const views = panels.map(([id, title, cards]) => {
-    const panel = h("div", { class: "panel" }, h("h1", { text: title }), ...cards);
-    const button = h("button", { class: "nav-item", text: title }) as HTMLButtonElement;
-    button.addEventListener("click", () => {
-      current = id;
-      search.value = "";
-      show();
-      content.scrollTop = 0;
-    });
-    nav.append(button);
-    content.append(panel);
-    return { id, title, panel, button };
-  });
-  content.append(empty);
-
-  // Up and down move between the categories, as in a list.
-  nav.addEventListener("keydown", (e) => {
-    const at = views.findIndex((v) => v.button === document.activeElement);
-    if (at < 0 || (e.key !== "ArrowDown" && e.key !== "ArrowUp")) return;
-    e.preventDefault();
-    const next = views[(at + (e.key === "ArrowDown" ? 1 : views.length - 1)) % views.length];
-    next.button.focus();
-    next.button.click();
-  });
-  search.addEventListener("input", show);
-  search.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && search.value) {
-      e.stopPropagation();
-      search.value = "";
-      show();
-    }
-  });
-
-  /**
-   * No query: the chosen category. A query: every card that mentions it, in
-   * every category, with any folded part that mentions it opened.
-   */
-  function show() {
-    const q = normalize(search.value);
-    const has = (el: Element) => normalize(el.textContent ?? "").includes(q);
-    const textOnly = (el: Element) => {
-      const copy = el.cloneNode(true) as Element;
-      for (const s of copy.querySelectorAll("select")) s.remove();
-      return copy;
-    };
-    let found = false;
-    for (const v of views) {
-      const cards = [...v.panel.children].filter((c) => c.tagName === "SECTION") as HTMLElement[];
-      if (!q) {
-        v.panel.hidden = v.id !== current;
-        for (const c of cards) c.hidden = false;
-      } else {
-        const all = normalize(v.title).includes(q) || [...v.panel.querySelectorAll(".flow-tab")].some(has);
-        let hits = 0;
-        for (const c of cards) {
-          c.hidden = !all && !has(c);
-          if (c.hidden) continue;
-          hits++;
-          // A list's choices don't open a fold: "mic" is not a reason to add a model.
-          if (!all) for (const d of c.querySelectorAll("details")) if (has(textOnly(d))) d.open = true;
-        }
-        v.panel.hidden = hits === 0 && !all;
-        found ||= !v.panel.hidden;
-      }
-      const on = !q && v.id === current;
-      v.button.classList.toggle("on", on);
-      if (on) v.button.setAttribute("aria-current", "page");
-      else v.button.removeAttribute("aria-current");
-    }
-    empty.hidden = !q || found;
-    empty.textContent = t("No settings match “{query}”.", { query: search.value.trim() });
+  const sections: Partial<Record<PageId, () => HTMLElement[]>> = {
+    general: () => [generalSection()],
+    // Fork: the island's wardrobe (one look or each Mochi's own, body shapes,
+    // emotes) around upstream's big previews.
+    wardrobe: () => [wardrobeSection(fork, outfitPreviews)],
+    pills: () => [activePillsSection(connected)],
+    agents: () => [claudeSection(status), agentsSection(agents), planSection(status)],
+    chat: () => [
+      subscriptionsSection(), apiSection(hasKey, claudeRelay), chatProvidersSection(chatKeys, keyChanged), localSection(customKey),
+      // Fork: the chat's mic, and the models that make images, video, speech and 3D.
+      chatMicSection(), mediaModelsSection(fork),
+    ],
+    integrations: () => [integrationsSection(present), ...whatsappSections()],
+    phone: () => [phoneSection(settings.phoneLink ?? false, toggle, settings)],
+    shortcuts: () => [shortcutsSection(shortcutReport)],
+  };
+  root.append(...(sections[notchPage]?.() ?? []));
+  if (notchPage === "general") {
+    root.append(h("div", {
+      class: "hint",
+      text: t("No telemetry. Network requests only go to the services you configure yourself."),
+    }));
   }
-  show();
-
-  return h("div", { class: "shell" },
-    h("aside", { class: "side" },
-      h("div", { class: "brand" }, h("span", { text: "Coucou" }), h("span", { class: "version", text: version })),
-      search,
-      nav,
-      h("div", {
-        class: "hint side-foot",
-        text: t("No telemetry. Network requests only go to the services you configure yourself."),
-      }),
-    ),
-    content,
-  );
 }
 
 void main();
