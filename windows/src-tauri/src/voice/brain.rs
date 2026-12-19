@@ -62,7 +62,7 @@ fn tools() -> Vec<Value> {
         }),
         json!({
             "name": "open_app",
-            "description": "Open an installed app on this computer by name (Firefox, VS Code, Notion, Spotify…). For a website (YouTube, Gmail, a web page), use open_link instead.",
+            "description": "Open an installed app on this computer by name (Firefox, VS Code, Notion, Spotify…), or switch to it when it is already open. For a website (YouTube, Gmail, a web page), use open_link instead.",
             "input_schema": { "type": "object", "properties": { "name": { "type": "string" } }, "required": ["name"] }
         }),
         json!({
@@ -154,6 +154,12 @@ When you need an answer from the user, end with one short question. Otherwise ne
 Pills: {pills}",
         t.year, t.month, t.day, t.hour, t.minute
     )
+}
+
+/// Fork: Claude Code starts while the user is still saying the question.
+pub fn prewarm(app: &AppHandle) {
+    let full_access = crate::flow::get(app).is_some_and(|f| f.store.lock().unwrap().prefs.voice_full_access);
+    crate::claude::voice_prewarm(FAST_MODEL, full_access);
 }
 
 impl Brain {

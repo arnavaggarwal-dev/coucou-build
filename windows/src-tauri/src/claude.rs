@@ -206,6 +206,20 @@ pub async fn complete(model: &str, system: &str, user: &str, max_tokens: u32, ti
     Ok(text)
 }
 
+/// Fork: the arguments of « OK Coucou »'s warm Claude Code: web search, and
+/// reading the screenshot.
+fn voice_key(model: &str, full_access: bool) -> Vec<std::ffi::OsString> {
+    let shots = crate::voice::hands::screenshot_dir();
+    claude_code::live_args(model, &["WebSearch", "Read"], Some(&shots), full_access)
+}
+
+/// Fork: starts « OK Coucou »'s Claude Code while the user is still talking.
+pub fn voice_prewarm(model: &str, full_access: bool) {
+    if !secrets::present(KEY) && claude_code::available() {
+        claude_code::prewarm(voice_key(model, full_access));
+    }
+}
+
 /// One turn of « OK Coucou »'s conversation with tools: the API's whole answer
 /// (content blocks and stop_reason).
 pub async fn voice_turn(model: &str, system: &str, messages: &[Value], tools: &[Value], full_access: bool) -> Result<Value, String> {
@@ -213,28 +227,19 @@ pub async fn voice_turn(model: &str, system: &str, messages: &[Value], tools: &[
     // call Coucou's tools itself: they are described to it, it answers with a
     // TOOL line, and that comes back as a tool call for brain.rs to run.
     if !secrets::present(KEY) {
-        let prompt = voice_transcript(messages);
         let mut system = format!("{system}\n\n{}", relay_tools(tools));
         // Fork: look_at_screen saves a PNG; Claude Code sees it with Read.
         system.push_str("\n\nWhen a tool result says a screenshot was saved, open that file with your Read tool to see \
-the screen before you answer or click.");
-        let shots = crate::voice::hands::screenshot_dir();
+the screen before you answer or click. Be fast: answer from WebSearch results, never open web pages.");
         if full_access {
             system.push_str("\n\nFull access is on: you also have Claude Code's own tools (shell, files, web) on this \
 computer, with no permission prompts. Use them when the user asks for something on the computer, then say briefly \
 and truthfully what you did.");
         }
-        let request = claude_code::Request {
-            model,
-            system: &system,
-            prompt: &prompt,
-            tools: &["WebSearch", "WebFetch", "Read"],
-            read_dir: Some(&shots),
-            full_access,
-            // Work on the computer takes longer than an answer.
-            timeout: Duration::from_secs(if full_access { 180 } else { 45 }),
-        };
-        let reply = claude_code::ask(&request).await?;
+        // Fork: one warm Claude Code per conversation (claude_code.rs `converse`).
+        // Work on the computer takes longer than an answer.
+        let timeout = Duration::from_secs(if full_access { 180 } else { 45 });
+        let reply = claude_code::converse(voice_key(model, full_access), &system, messages, voice_transcript, timeout)?;
         return Ok(relay_reply(&reply));
     }
     let key = secrets::get(KEY).ok_or_else(|| t("API key missing. Open settings."))?;

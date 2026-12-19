@@ -88,16 +88,8 @@ pub async fn ask(request: &Request<'_>) -> Result<String, String> {
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
-    // An npm install is a `#!/usr/bin/env node` script: its own folder first on
-    // PATH so it finds its Node, as codex_plan.rs does for Codex.
-    if let Some(dir) = exe.parent() {
-        let mut dirs = vec![dir.to_path_buf()];
-        if let Some(path) = std::env::var_os("PATH") {
-            dirs.extend(std::env::split_paths(&path));
-        }
-        if let Ok(joined) = std::env::join_paths(dirs) {
-            cmd.env("PATH", joined);
-        }
+    if let Some(path) = path_with(&exe) {
+        cmd.env("PATH", path);
     }
     platform::no_console(cmd.as_std_mut());
 
@@ -116,6 +108,166 @@ pub async fn ask(request: &Request<'_>) -> Result<String, String> {
             detail => format!("{err} ({})", detail.lines().last().unwrap_or(detail)),
         }
     })
+}
+
+/// An npm install is a `#!/usr/bin/env node` script: its own folder first on
+/// PATH so it finds its Node, as codex_plan.rs does for Codex.
+fn path_with(exe: &Path) -> Option<OsString> {
+    let mut dirs = vec![exe.parent()?.to_path_buf()];
+    if let Some(path) = std::env::var_os("PATH") {
+        dirs.extend(std::env::split_paths(&path));
+    }
+    std::env::join_paths(dirs).ok()
+}
+
+// ── Fork: « OK Coucou »'s warm Claude Code ───────────────────────────────────
+// Starting `claude -p` costs about 5 s before the model sees anything; the model
+// itself answers in about 1 s. So « OK Coucou » keeps one Claude Code open for a
+// conversation (stream-json in and out): each step sends only what is new. A
+// spare starts when the wake phrase is heard, while the user is still talking.
+
+/// The warm session's own system prompt: Coucou's instructions come in its
+/// first message, so a spare can start before they are known.
+const LIVE_SYSTEM: &str = "You are the brain of Coucou's voice assistant. Follow the instructions in <instructions> \
+in the first message exactly, for the whole conversation.";
+
+struct Live {
+    child: std::process::Child,
+    stdin: std::process::ChildStdin,
+    lines: std::sync::mpsc::Receiver<String>,
+    key: Vec<OsString>,
+    /// The conversation it has answered; the next message continues it.
+    seen: Option<Vec<Value>>,
+}
+
+impl Drop for Live {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+impl Live {
+    fn alive(&mut self) -> bool {
+        matches!(self.child.try_wait(), Ok(None))
+    }
+
+    fn ask(&mut self, text: &str, timeout: Duration) -> Result<String, String> {
+        use std::io::Write;
+        use std::sync::mpsc::RecvTimeoutError;
+        let line = serde_json::json!({ "type": "user", "message": { "role": "user", "content": text } });
+        writeln!(self.stdin, "{line}")
+            .and_then(|_| self.stdin.flush())
+            .map_err(|e| tf("Could not start Claude Code: {error}", &[("error", &e.to_string())]))?;
+        let deadline = std::time::Instant::now() + timeout;
+        loop {
+            match self.lines.recv_timeout(deadline.saturating_duration_since(std::time::Instant::now())) {
+                Ok(l) if serde_json::from_str::<Value>(&l).is_ok_and(|v| v["type"] == "result") => return parse(l.as_bytes()),
+                Ok(_) => {}
+                Err(RecvTimeoutError::Timeout) => return Err(t("Claude Code took too long to answer.")),
+                Err(RecvTimeoutError::Disconnected) => return Err(t("Claude Code gave no answer.")),
+            }
+        }
+    }
+}
+
+static SPARE: std::sync::Mutex<Option<Live>> = std::sync::Mutex::new(None);
+static SESSION: std::sync::Mutex<Option<Live>> = std::sync::Mutex::new(None);
+
+/// The arguments of a warm session; two sessions with the same ones are interchangeable.
+pub fn live_args(model: &str, tools: &[&str], read_dir: Option<&Path>, full_access: bool) -> Vec<OsString> {
+    let request = Request { model, system: LIVE_SYSTEM, prompt: "", tools, read_dir, full_access, timeout: Duration::ZERO };
+    let mut out = args(&request);
+    out[2] = "stream-json".into(); // args() starts with -p --output-format json
+    for a in ["--input-format", "stream-json", "--verbose", "--effort", "low"] {
+        out.push(a.into());
+    }
+    out
+}
+
+fn start(key: Vec<OsString>) -> Result<Live, String> {
+    use std::io::BufRead;
+    let exe = exe().ok_or_else(|| t("Claude Code is not installed."))?;
+    let workdir = settings::local_dir().join("relay");
+    std::fs::create_dir_all(&workdir).map_err(|e| e.to_string())?;
+    let mut cmd = std::process::Command::new(&exe);
+    cmd.args(&key)
+        .current_dir(&workdir)
+        .env_remove("CLAUDECODE")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    if let Some(path) = path_with(&exe) {
+        cmd.env("PATH", path);
+    }
+    platform::no_console(&mut cmd);
+    let mut child = cmd.spawn().map_err(|e| tf("Could not start Claude Code: {error}", &[("error", &e.to_string())]))?;
+    let (Some(stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
+        let _ = child.kill();
+        return Err(t("Claude Code gave no answer."));
+    };
+    let (tx, lines) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for line in std::io::BufReader::new(stdout).lines().map_while(Result::ok) {
+            if tx.send(line).is_err() {
+                break;
+            }
+        }
+    });
+    Ok(Live { child, stdin, lines, key, seen: None })
+}
+
+/// Starts a spare Claude Code, unless one with these arguments is already waiting.
+pub fn prewarm(key: Vec<OsString>) {
+    let mut spare = SPARE.lock().unwrap();
+    if spare.as_mut().is_some_and(|s| s.key == key && s.alive()) {
+        return;
+    }
+    match start(key) {
+        Ok(live) => *spare = Some(live),
+        Err(err) => crate::log::line(format!("voice: no warm Claude Code: {err}")),
+    }
+}
+
+/// One step of a conversation in the warm session. When `messages` continues
+/// what it answered (its own reply, then more), only the new part is sent;
+/// otherwise a spare (or a new Claude Code) gets the instructions and all of it.
+pub fn converse(
+    key: Vec<OsString>,
+    instructions: &str,
+    messages: &[Value],
+    render: impl Fn(&[Value]) -> String,
+    timeout: Duration,
+) -> Result<String, String> {
+    let mut session = SESSION.lock().unwrap();
+    let continued = session.as_mut().and_then(|s| {
+        let seen = s.seen.as_ref()?.len();
+        let same = s.key == key && messages.len() > seen + 1 && s.seen.as_deref() == Some(&messages[..seen]);
+        (same && s.alive()).then_some(seen)
+    });
+    let text = match continued {
+        Some(seen) => render(&messages[seen + 1..]),
+        None => {
+            let spare = SPARE.lock().unwrap().take().filter(|s| s.key == key).and_then(|mut s| s.alive().then_some(s));
+            *session = Some(match spare {
+                Some(live) => live,
+                None => start(key)?,
+            });
+            format!("<instructions>\n{instructions}\n</instructions>\n\n{}", render(messages))
+        }
+    };
+    let result = match session.as_mut() {
+        Some(live) => live.ask(&text, timeout),
+        None => Err(t("Claude Code gave no answer.")),
+    };
+    if result.is_ok() {
+        if let Some(live) = session.as_mut() {
+            live.seen = Some(messages.to_vec());
+        }
+    } else {
+        *session = None;
+    }
+    result
 }
 
 fn args(request: &Request<'_>) -> Vec<OsString> {
@@ -260,6 +412,17 @@ mod tests {
         assert!(chat_prompt(&history, false, Some(&file), "why?").ends_with("message:\nwhy?"));
         let win = ChatContext::Window { app_name: "Code".into(), title: "main.rs".into(), url: None };
         assert_eq!(chat_prompt(&[], true, Some(&win), "q"), "Context — App: Code, Window: main.rs\n\nq");
+    }
+
+    #[test]
+    fn a_warm_session_streams_json_both_ways() {
+        let a = strings(&live_args("claude-x", &["WebSearch"], None, false));
+        assert_eq!(&a[..3], ["-p", "--output-format", "stream-json"]);
+        let input = a.iter().position(|x| x == "--input-format").unwrap();
+        assert_eq!(a[input + 1], "stream-json");
+        assert!(a.contains(&"--verbose".to_string()));
+        let sys = a.iter().position(|x| x == "--system-prompt").unwrap();
+        assert_eq!(a[sys + 1], LIVE_SYSTEM);
     }
 
     #[test]

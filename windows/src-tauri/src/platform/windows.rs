@@ -724,6 +724,20 @@ pub fn focus_session_window(owners: &[u32], folder: &str) -> bool {
     owners.first().is_some_and(|pid| focus_process_window(*pid, folder))
 }
 
+/// Fork: « OK Coucou »'s switch to an app already open, by its spoken name
+/// ("brave", "brave browser", normalized): the executable is that name, run
+/// together, or its first word. The window's title when one came forward.
+pub fn focus_app_named(wanted: &str) -> Option<String> {
+    let table = process_table();
+    let first = wanted.split(' ').next().unwrap_or(wanted);
+    let joined = wanted.replace(' ', "");
+    top_windows().into_iter().find_map(|(hwnd, pid, title)| {
+        let exe = table.get(&pid)?.exe.to_ascii_lowercase();
+        let stem = exe.strip_suffix(".exe").unwrap_or(&exe);
+        (stem.len() >= 3 && (stem == joined || stem == first) && bring_forward(hwnd)).then_some(title)
+    })
+}
+
 /// Brings forward the window of a running app, by executable name.
 fn focus_app(exe: &str) -> bool {
     let pids: Vec<u32> = process_table()

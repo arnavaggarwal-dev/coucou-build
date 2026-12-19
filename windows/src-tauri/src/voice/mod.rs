@@ -142,6 +142,8 @@ fn run(app: AppHandle, stop: Arc<AtomicBool>) {
     // Fork: the user's own wake name, read each time so a change applies at once.
     let wake_name = || crate::flow::get(&app).map(|f| f.store.lock().unwrap().prefs.voice_name.clone()).unwrap_or_default();
     // Fork: the wake word spotter, when its model is there (else Parakeet listens).
+    // Fork: Claude Code started ahead, so the first question doesn't wait ~5 s for it.
+    brain::prewarm(&app);
     let mut spotter = speech::kws::Spotter::load();
     if spotter.is_none() && speech::kws::KWS.is_present() {
         crate::log::line("voice: the keyword spotter could not be loaded");
@@ -282,6 +284,8 @@ fn run(app: AppHandle, stop: Arc<AtomicBool>) {
                 vad.hangover = 25;
                 show(&app, Some(VoiceView { phase: "thinking".into(), heard: question.clone(), answer: String::new() }));
                 let reply = brain.respond(&app, &question);
+                // Fork: a Claude Code ready for the next question.
+                brain::prewarm(&app);
                 let answer = reply.as_ref().map(|r| r.text.clone()).unwrap_or_default();
                 if answer.is_empty() {
                     let done = reply.is_some_and(|r| r.acted);
@@ -647,6 +651,10 @@ fn open_app(name: &str) -> (String, bool) {
     if wanted.is_empty() {
         return ("no name".into(), false);
     }
+    // Fork: already open? Switch to its window instead of starting it again.
+    if let Some(title) = crate::platform::focus_app_named(&wanted) {
+        return (format!("Switched to the open window \"{title}\"."), true);
+    }
     match find_app(&wanted) {
         Some((label, launch)) => {
             launch();
@@ -766,7 +774,19 @@ fn find_app(wanted: &str) -> Option<(String, Box<dyn FnOnce()>)> {
                 stack.push(path);
             } else if path.extension().is_some_and(|x| x.eq_ignore_ascii_case("lnk")) {
                 let stem = wake::normalize(&path.file_stem().unwrap_or_default().to_string_lossy());
-                let score = if stem == wanted { 0 } else if stem.starts_with(wanted) { 1 } else if stem.contains(wanted) { 2 } else { continue };
+                // Fork: score 3, the shortcut's name is the start of what was said
+                // ("Brave" for "Brave Browser").
+                let score = if stem == wanted {
+                    0
+                } else if stem.starts_with(wanted) {
+                    1
+                } else if stem.contains(wanted) {
+                    2
+                } else if stem.len() >= 3 && wanted.starts_with(&format!("{stem} ")) {
+                    3
+                } else {
+                    continue;
+                };
                 if best.as_ref().is_none_or(|(s, p)| score < *s || (score == *s && path.as_os_str().len() < p.as_os_str().len())) {
                     best = Some((score, path));
                 }
