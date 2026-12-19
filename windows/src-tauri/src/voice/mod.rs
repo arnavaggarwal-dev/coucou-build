@@ -190,7 +190,13 @@ fn run(app: AppHandle, stop: Arc<AtomicBool>) {
                             None
                         }
                     }
-                    None => None,
+                    None => {
+                        // Fork: how Parakeet wrote what was said, so a wake phrase it spells
+                        // in a way after_wake doesn't know can be added. The first words only.
+                        let start: Vec<&str> = heard.split_whitespace().take(4).collect();
+                        crate::log::line(format!("voice: no wake phrase in \"{}\"", start.join(" ")));
+                        None
+                    }
                 },
                 Mode::Command { text, .. } => {
                     let full = format!("{text} {heard}").trim().to_string();

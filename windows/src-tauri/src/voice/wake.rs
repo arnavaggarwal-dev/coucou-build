@@ -53,6 +53,11 @@ fn is_coucou(word: &str) -> bool {
             | "coku"
             | "kuko"
             | "coco"
+            // Fork: how Parakeet wrote it for the user's voice.
+            | "goo"
+            | "googoo"
+            | "gugu"
+            | "gougou"
     )
 }
 
@@ -60,7 +65,7 @@ fn is_coucou(word: &str) -> bool {
 fn is_coucou_pair(a: &str, b: &str) -> bool {
     matches!(
         (a, b),
-        ("cou", "cou") | ("coo", "coo") | ("ku", "ku") | ("cu", "cu") | ("koo", "koo") | ("cuck", "oo") | ("co", "co")
+        ("cou", "cou") | ("coo", "coo") | ("ku", "ku") | ("cu", "cu") | ("koo", "koo") | ("cuck", "oo") | ("co", "co") | ("goo", "goo")
     )
 }
 
@@ -224,6 +229,8 @@ mod tests {
         assert_eq!(after_wake("O.K. Cuckoo what's the weather").as_deref(), Some("what's the weather"));
         assert_eq!(after_wake("ok cou cou ajoute Stripe").as_deref(), Some("ajoute Stripe"));
         assert_eq!(after_wake("OK Coucou.").as_deref(), Some(""));
+        assert_eq!(after_wake("Okay goo, what time is it").as_deref(), Some("what time is it"));
+        assert_eq!(after_wake("ok goo goo play music").as_deref(), Some("play music"));
         assert_eq!(after_wake("Hey coucou, ça va ?").as_deref(), Some("ça va ?"));
         // A Brazilian speaker's « OK Coucou », as Parakeet wrote it (#813).
         assert_eq!(after_wake("Okay, cocku.").as_deref(), Some(""));
