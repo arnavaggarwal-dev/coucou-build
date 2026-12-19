@@ -66,6 +66,11 @@ fn tools() -> Vec<Value> {
             "input_schema": { "type": "object", "properties": { "name": { "type": "string" } }, "required": ["name"] }
         }),
         json!({
+            "name": "open_link",
+            "description": "Open a web page in the user's default browser (e.g. https://www.youtube.com, or a YouTube search: https://www.youtube.com/results?search_query=...).",
+            "input_schema": { "type": "object", "properties": { "url": { "type": "string", "description": "A full http or https address." } }, "required": ["url"] }
+        }),
+        json!({
             "name": "prepare_email",
             "description": "Open the user's mail app with an email filled in, for them to check and send (it is never sent automatically). The recipient must be an email address.",
             "input_schema": {
@@ -117,15 +122,17 @@ impl Brain {
             .try_state::<crate::Shared>()
             .map(|s| s.settings.lock().unwrap().model.clone())
             .unwrap_or_default();
+        // Fork: « OK Coucou »'s Full access (Notch → OK Coucou), off unless turned on.
+        let full_access = crate::flow::get(app).is_some_and(|f| f.store.lock().unwrap().prefs.voice_full_access);
         let mut acted = false;
         let mut spoken = String::new();
         for _ in 0..5 {
             let turn = tauri::async_runtime::block_on(async {
-                match crate::claude::voice_turn(FAST_MODEL, &system, &self.messages, &tools).await {
+                match crate::claude::voice_turn(FAST_MODEL, &system, &self.messages, &tools, full_access).await {
                     Ok(v) => Ok(v),
                     Err(err) if !chat_model.is_empty() => {
                         crate::log::line(format!("voice: {err}; the chat's model instead"));
-                        crate::claude::voice_turn(&chat_model, &system, &self.messages, &tools).await
+                        crate::claude::voice_turn(&chat_model, &system, &self.messages, &tools, full_access).await
                     }
                     Err(err) => Err(err),
                 }

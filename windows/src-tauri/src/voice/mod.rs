@@ -156,10 +156,12 @@ fn run(app: AppHandle, stop: Arc<AtomicBool>) {
             show(&app, None);
         }
         match &mode {
-            Mode::Command { until, .. } | Mode::FollowUp { until } if now > *until => {
+            // Fork: not while the user is still speaking: a sentence begun in time counts.
+            Mode::Command { until, .. } | Mode::FollowUp { until } if now > *until && !vad.in_speech() => {
                 mode = Mode::Wake;
                 vad.hangover = 25;
-                show(&app, None);
+                // Fork: the answer stays a moment longer, then goes.
+                hide_at = Some(now + Duration::from_secs(3));
             }
             _ => {}
         }
@@ -207,32 +209,47 @@ fn run(app: AppHandle, stop: Arc<AtomicBool>) {
                 Mode::FollowUp { .. } => Some(heard),
             };
             let Some(question) = question else { continue };
-            mode = Mode::Wake;
-            vad.hangover = 25;
-            show(&app, Some(VoiceView { phase: "thinking".into(), heard: question.clone(), answer: String::new() }));
-            let reply = brain.respond(&app, &question);
-            let answer = reply.as_ref().map(|r| r.text.clone()).unwrap_or_default();
-            if answer.is_empty() {
-                let done = reply.is_some_and(|r| r.acted);
-                show(&app, Some(VoiceView {
-                    phase: "speaking".into(),
-                    heard: question,
-                    answer: if done { "✓".into() } else { crate::i18n::t("Coucou couldn't answer: check your Claude key in Notch → Chat.") },
-                }));
-                hide_at = Some(Instant::now() + Duration::from_secs(5));
-                continue;
-            }
-            show(&app, Some(VoiceView { phase: "speaking".into(), heard: question.clone(), answer: answer.clone() }));
-            speak(&app, &answer);
-            vad.reset();
-            // Drop what the microphone heard of Coucou's own voice.
-            while rx.try_recv().is_ok() {}
-            if answer.trim_end().ends_with('?') {
-                mode = Mode::FollowUp { until: Instant::now() + Duration::from_secs(8) };
-                vad.hangover = 40;
-                show(&app, Some(VoiceView { phase: "listening".into(), heard: String::new(), answer }));
-            } else {
-                hide_at = Some(Instant::now() + Duration::from_secs(6));
+            // Fork: a new question asked over Coucou's answer comes round again here.
+            let mut next = Some(question);
+            while let Some(question) = next.take() {
+                mode = Mode::Wake;
+                vad.hangover = 25;
+                show(&app, Some(VoiceView { phase: "thinking".into(), heard: question.clone(), answer: String::new() }));
+                let reply = brain.respond(&app, &question);
+                let answer = reply.as_ref().map(|r| r.text.clone()).unwrap_or_default();
+                if answer.is_empty() {
+                    let done = reply.is_some_and(|r| r.acted);
+                    show(&app, Some(VoiceView {
+                        phase: "speaking".into(),
+                        heard: question,
+                        answer: if done { "✓".into() } else { crate::i18n::t("Coucou couldn't answer: check your Claude key in Notch → Chat.") },
+                    }));
+                    hide_at = Some(Instant::now() + Duration::from_secs(5));
+                    break;
+                }
+                show(&app, Some(VoiceView { phase: "speaking".into(), heard: question.clone(), answer: answer.clone() }));
+                let barge = speak_listening(&app, &answer, &rx, &mut vad, &wake_name(), &stop);
+                vad.reset();
+                // Drop what the microphone heard of Coucou's own voice.
+                while rx.try_recv().is_ok() {}
+                match barge {
+                    // The wake phrase alone: the question comes next.
+                    Some(rest) if rest.trim().is_empty() => {
+                        show(&app, Some(VoiceView { phase: "listening".into(), heard: String::new(), answer: String::new() }));
+                        mode = Mode::Command { text: String::new(), until: Instant::now() + Duration::from_secs(7) };
+                        vad.hangover = 40;
+                    }
+                    Some(rest) if is_stop(&rest) => show(&app, None),
+                    Some(rest) => next = Some(rest),
+                    None => {
+                        // Fork: what is said within 2 s of the answer needs no wake
+                        // phrase (8 s when Coucou asked something back).
+                        let wait = if answer.trim_end().ends_with('?') { 8 } else { 2 };
+                        mode = Mode::FollowUp { until: Instant::now() + Duration::from_secs(wait) };
+                        vad.hangover = 40;
+                        show(&app, Some(VoiceView { phase: "listening".into(), heard: String::new(), answer }));
+                    }
+                }
             }
         }
     }
@@ -253,8 +270,18 @@ struct Say {
     gender: String,
 }
 
-/// Says `text` and returns once it is said (or after a sensible time).
-fn speak(app: &AppHandle, text: &str) {
+/// Fork: says `text` and keeps listening while it does. Coucou's own voice comes
+/// back through the microphone, so only the wake phrase cuts it short: then the
+/// pill stops talking and what was said after the wake phrase comes back (maybe
+/// nothing). None when it finished, ran out of time or says nothing aloud.
+fn speak_listening(
+    app: &AppHandle,
+    text: &str,
+    mic: &mpsc::Receiver<Vec<f32>>,
+    vad: &mut wake::Vad,
+    name: &str,
+    stop: &AtomicBool,
+) -> Option<String> {
     let (output, gender) = crate::flow::get(app)
         .map(|f| {
             let p = &f.store.lock().unwrap().prefs;
@@ -262,17 +289,44 @@ fn speak(app: &AppHandle, text: &str) {
         })
         .unwrap_or_else(|| ("system".into(), "female".into()));
     if output == "off" {
-        std::thread::sleep(Duration::from_millis(1500));
-        return;
+        return None;
     }
     let audio = if output == "elevenlabs" { elevenlabs(text, &gender).map(|mp3| base64(&mp3)) } else { None };
     let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-    let (tx, rx) = mpsc::channel();
+    let (tx, done) = mpsc::channel();
     pending().lock().unwrap().insert(id, tx);
     let _ = app.emit_to(pill::LABEL, "voice-say", Say { id, text: text.into(), lang: wake::speech_lang(text), audio, gender });
     let words = crate::flow::text::word_count(text) as u64;
-    let _ = rx.recv_timeout(Duration::from_millis(4000 + words * 600));
+    let until = Instant::now() + Duration::from_millis(4000 + words * 600);
+    vad.reset();
+    let mut barge = None;
+    while barge.is_none() && !stop.load(Ordering::Relaxed) && Instant::now() < until && done.try_recv().is_err() {
+        let Ok(chunk) = mic.recv_timeout(Duration::from_millis(100)) else { continue };
+        for segment in vad.feed(&chunk) {
+            if segment.len() < speech::SAMPLE_RATE as usize * 35 / 100 {
+                continue;
+            }
+            let Some(heard) = speech::transcribe(&segment).map(|t| t.text.trim().to_string()) else { continue };
+            if let Some(rest) = wake::after_wake_named(&heard, name) {
+                barge = Some(rest);
+                break;
+            }
+        }
+    }
     pending().lock().unwrap().remove(&id);
+    if barge.is_some() {
+        crate::log::line("voice: interrupted");
+        let _ = app.emit_to(pill::LABEL, "voice-stop", id);
+    }
+    barge
+}
+
+/// Fork: what, said after the wake phrase over Coucou's answer, only stops it.
+fn is_stop(rest: &str) -> bool {
+    matches!(
+        wake::normalize(rest).as_str(),
+        "stop" | "stop it" | "stop talking" | "cancel" | "shut up" | "be quiet" | "quiet" | "enough" | "thats enough" | "never mind" | "nevermind" | "arrete" | "tais toi" | "chut"
+    )
 }
 
 /// The pill says it has finished speaking (`id`), or the island answers a question.
@@ -399,6 +453,15 @@ pub fn run_tool(app: &AppHandle, name: &str, input: &Value) -> (String, bool) {
         "service_info" => (ask_island(app, "info", json!({})).unwrap_or_else(|| "no data".into()), false),
         "music" => music(app, input),
         "open_app" => open_app(input["name"].as_str().unwrap_or("")),
+        // Fork: a web page in the default browser; http and https only.
+        "open_link" => {
+            let url = input["url"].as_str().unwrap_or("").trim();
+            if !(url.starts_with("https://") || url.starts_with("http://")) {
+                return ("Only http or https addresses can be opened.".into(), false);
+            }
+            crate::platform::open_url(url);
+            (format!("{url} opened in the default browser"), true)
+        }
         "prepare_email" => {
             let to = input["recipient"].as_str().unwrap_or("").trim().to_string();
             if !to.contains('@') {
@@ -542,13 +605,20 @@ fn app_labels() -> Vec<String> {
 
 #[cfg(test)]
 mod app_tests {
-    use super::edit_distance;
+    use super::{edit_distance, is_stop};
 
     #[test]
     fn a_misheard_app_name_is_a_few_edits_away() {
         assert_eq!(edit_distance("breath", "brave"), 3);
         assert_eq!(edit_distance("brave", "brave"), 0);
         assert_eq!(edit_distance("", "abc"), 3);
+    }
+
+    #[test]
+    fn stop_words_only_stop_the_answer() {
+        assert!(is_stop("Stop."));
+        assert!(is_stop("shut up!"));
+        assert!(!is_stop("what time is it"));
     }
 }
 

@@ -8913,6 +8913,36 @@
       "tr": "« Coucou »nun yanı sıra « OK », « Hey » ya da yalnızca bu adı söyleyerek de uyandırabilirsin.",
       "ko": "« Coucou » 외에도 « OK », « Hey » 또는 이 이름만 말해서 깨울 수 있어요.",
       "ja": "« Coucou » に加えて、« OK »、« Hey » またはこの名前だけでも呼び出せます。"
+    },
+    "Full access to this computer": {
+      "zh-Hans": "完全访问这台电脑",
+      "hi": "इस कंप्यूटर तक पूरी पहुँच",
+      "es": "Acceso total a este ordenador",
+      "ar": "وصول كامل إلى هذا الكمبيوتر",
+      "fr": "Accès complet à cet ordinateur",
+      "bn": "এই কম্পিউটারে পূর্ণ অ্যাক্সেস",
+      "pt-BR": "Acesso total a este computador",
+      "ru": "Полный доступ к этому компьютеру",
+      "id": "Akses penuh ke komputer ini",
+      "de": "Vollzugriff auf diesen Computer",
+      "tr": "Bu bilgisayara tam erişim",
+      "ko": "이 컴퓨터에 대한 전체 액세스",
+      "ja": "このコンピューターへのフルアクセス"
+    },
+    "Through your Claude subscription, Coucou can run commands and change files without asking. Anything that sounds like the wake name can set it off.": {
+      "zh-Hans": "通过你的 Claude 订阅，Coucou 可以不经询问就运行命令和修改文件。任何听起来像唤醒名称的声音都可能触发它。",
+      "hi": "आपकी Claude सदस्यता से Coucou बिना पूछे कमांड चला सकता है और फ़ाइलें बदल सकता है। जगाने वाले नाम जैसी कोई भी आवाज़ इसे चालू कर सकती है।",
+      "es": "Con tu suscripción de Claude, Coucou puede ejecutar comandos y cambiar archivos sin preguntar. Cualquier cosa que suene como el nombre de activación puede activarlo.",
+      "ar": "عبر اشتراكك في Claude، يمكن لـ Coucou تشغيل الأوامر وتغيير الملفات دون أن يسأل. أي صوت يشبه اسم التنبيه قد يشغّله.",
+      "fr": "Avec ton abonnement Claude, Coucou peut lancer des commandes et modifier des fichiers sans demander. Tout ce qui ressemble au nom de réveil peut le déclencher.",
+      "bn": "আপনার Claude সাবস্ক্রিপশনের মাধ্যমে Coucou জিজ্ঞাসা না করেই কমান্ড চালাতে ও ফাইল বদলাতে পারে। জাগানোর নামের মতো শোনায় এমন যেকোনো কিছু এটি চালু করতে পারে।",
+      "pt-BR": "Com sua assinatura do Claude, o Coucou pode executar comandos e alterar arquivos sem perguntar. Qualquer coisa que soe como o nome de ativação pode acioná-lo.",
+      "ru": "Через вашу подписку Claude Coucou может выполнять команды и менять файлы, не спрашивая. Всё, что похоже на имя для вызова, может его запустить.",
+      "id": "Lewat langganan Claude Anda, Coucou bisa menjalankan perintah dan mengubah file tanpa bertanya. Apa pun yang terdengar seperti nama pemanggil bisa memicunya.",
+      "de": "Über dein Claude-Abo kann Coucou ohne Nachfrage Befehle ausführen und Dateien ändern. Alles, was wie der Weckname klingt, kann es auslösen.",
+      "tr": "Claude aboneliğin üzerinden Coucou sormadan komut çalıştırabilir ve dosyaları değiştirebilir. Uyandırma adına benzeyen her şey onu tetikleyebilir.",
+      "ko": "Claude 구독을 통해 Coucou가 묻지 않고 명령을 실행하고 파일을 바꿀 수 있어요. 호출 이름처럼 들리는 소리는 무엇이든 이를 실행할 수 있어요.",
+      "ja": "Claude のサブスクリプションを通じて、Coucou は確認なしでコマンドを実行し、ファイルを変更できます。呼び出し名のように聞こえる音はどれでもこれを起動できます。"
     }
   }
 }

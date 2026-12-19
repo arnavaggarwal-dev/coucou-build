@@ -61,6 +61,9 @@ export async function voicePage(page: HTMLElement, ctx: HubContext) {
     divider(),
     row(t("Wake name"), t("Say « OK », « Hey » or just this name to wake it, as well as « Coucou »."), wakeName(ctx, prefs.voiceName ?? "")),
     divider(),
+    row(t("Full access to this computer"), t("Through your Claude subscription, Coucou can run commands and change files without asking. Anything that sounds like the wake name can set it off."),
+      toggle(prefs.voiceFullAccess ?? false, (on) => void ctx.setPrefs((p) => (p.voiceFullAccess = on)).then(() => ctx.navigate("voice")))),
+    divider(),
     row(t("Parakeet, on your computer"), t("Hears « OK Coucou » here, without the internet."), modelsControl(ctx, () => ctx.navigate("voice"))),
   );
   if (prefs.voice && !status.claudeReady) {

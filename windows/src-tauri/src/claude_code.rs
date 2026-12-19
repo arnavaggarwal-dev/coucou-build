@@ -39,6 +39,9 @@ pub struct Request<'a> {
     pub tools: &'a [&'a str],
     /// A folder the run may read from, besides its own.
     pub read_dir: Option<&'a Path>,
+    /// Fork: « OK Coucou »'s Full access. Every Claude Code tool (shell, files,
+    /// web) with no permission prompt, the user's folder added; `tools` is unused.
+    pub full_access: bool,
     pub timeout: Duration,
 }
 
@@ -124,15 +127,23 @@ fn args(request: &Request<'_>) -> Vec<OsString> {
         request.model,
         "--system-prompt",
         request.system,
-        "--tools",
     ]
     .iter()
     .map(OsString::from)
     .collect();
-    out.push(request.tools.join(",").into());
-    if !request.tools.is_empty() {
-        out.push("--allowedTools".into());
+    if request.full_access {
+        out.push("--dangerously-skip-permissions".into());
+        if let Some(home) = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")) {
+            out.push("--add-dir".into());
+            out.push(home);
+        }
+    } else {
+        out.push("--tools".into());
         out.push(request.tools.join(",").into());
+        if !request.tools.is_empty() {
+            out.push("--allowedTools".into());
+            out.push(request.tools.join(",").into());
+        }
     }
     if let Some(dir) = request.read_dir {
         out.push("--add-dir".into());
@@ -202,6 +213,7 @@ mod tests {
             prompt: "hi",
             tools: &[],
             read_dir: None,
+            full_access: false,
             timeout: Duration::from_secs(1),
         };
         let a = strings(&args(&request));
@@ -254,5 +266,27 @@ mod tests {
     fn the_picker_offers_the_same_models_as_the_settings() {
         let ids: Vec<String> = models().into_iter().map(|m| m.id).collect();
         assert_eq!(ids, ["claude-opus-5", "claude-sonnet-5", "claude-haiku-4-5"]);
+    }
+}
+
+#[cfg(test)]
+mod full_access_tests {
+    use super::*;
+
+    #[test]
+    fn full_access_skips_the_permission_prompts_and_the_tool_list() {
+        let request = Request {
+            model: "claude-x",
+            system: "sys",
+            prompt: "hi",
+            tools: &["WebSearch"],
+            read_dir: None,
+            full_access: true,
+            timeout: Duration::from_secs(1),
+        };
+        let a: Vec<String> = args(&request).iter().map(|x| x.to_string_lossy().into_owned()).collect();
+        assert!(a.contains(&"--dangerously-skip-permissions".to_string()));
+        assert!(!a.contains(&"--tools".to_string()));
+        assert!(!a.contains(&"--allowedTools".to_string()));
     }
 }

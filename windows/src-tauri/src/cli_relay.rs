@@ -506,6 +506,7 @@ pub async fn send(
             prompt: &prompt,
             tools,
             read_dir: reads_file.then_some(inbox.as_path()),
+            full_access: false,
             timeout: CHAT_TIMEOUT,
         })
         .await?

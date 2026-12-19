@@ -185,7 +185,7 @@ pub async fn complete(model: &str, system: &str, user: &str, max_tokens: u32, ti
         if !claude_code::available() {
             return Err(t("API key missing. Open settings."));
         }
-        let request = claude_code::Request { model, system, prompt: user, tools: &[], read_dir: None, timeout };
+        let request = claude_code::Request { model, system, prompt: user, tools: &[], read_dir: None, full_access: false, timeout };
         return claude_code::ask(&request).await;
     };
     let endpoint = endpoint()?;
@@ -208,20 +208,27 @@ pub async fn complete(model: &str, system: &str, user: &str, max_tokens: u32, ti
 
 /// One turn of « OK Coucou »'s conversation with tools: the API's whole answer
 /// (content blocks and stop_reason).
-pub async fn voice_turn(model: &str, system: &str, messages: &[Value], tools: &[Value]) -> Result<Value, String> {
+pub async fn voice_turn(model: &str, system: &str, messages: &[Value], tools: &[Value], full_access: bool) -> Result<Value, String> {
     // Fork: no API key, Claude Code answers (with its own web search). It can't
     // call Coucou's tools itself: they are described to it, it answers with a
     // TOOL line, and that comes back as a tool call for brain.rs to run.
     if !secrets::present(KEY) {
         let prompt = voice_transcript(messages);
-        let system = format!("{system}\n\n{}", relay_tools(tools));
+        let mut system = format!("{system}\n\n{}", relay_tools(tools));
+        if full_access {
+            system.push_str("\n\nFull access is on: you also have Claude Code's own tools (shell, files, web) on this \
+computer, with no permission prompts. Use them when the user asks for something on the computer, then say briefly \
+and truthfully what you did.");
+        }
         let request = claude_code::Request {
             model,
             system: &system,
             prompt: &prompt,
             tools: &["WebSearch", "WebFetch"],
             read_dir: None,
-            timeout: Duration::from_secs(30),
+            full_access,
+            // Work on the computer takes longer than an answer.
+            timeout: Duration::from_secs(if full_access { 180 } else { 30 }),
         };
         let reply = claude_code::ask(&request).await?;
         return Ok(relay_reply(&reply));
@@ -520,7 +527,8 @@ fn relay_tools(tools: &[Value]) -> String {
     format!(
         "Coucou's tools, which you can't call directly. To use one, reply with exactly one line and nothing else: \
 TOOL {{\"name\": \"<tool>\", \"input\": {{...}}}}. Coucou runs it and asks you again with the result; then answer \
-the user, or use another tool. Use your own WebSearch for anything current.\n{}",
+the user, or use another tool. Use your own WebSearch for anything current. Never say you did something unless a \
+tool result shows it was done.\n{}",
         list.join("\n")
     )
 }

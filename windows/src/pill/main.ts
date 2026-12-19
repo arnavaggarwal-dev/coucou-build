@@ -483,6 +483,10 @@ async function sayWithSystem(text: string, lang: string | null, gender: string):
       u.lang = voice?.lang ?? lang ?? navigator.language;
       u.onend = () => resolve();
       u.onerror = () => resolve();
+      stopSaying = () => {
+        synth.cancel();
+        resolve();
+      };
       synth.cancel();
       synth.speak(u);
     });
@@ -491,6 +495,9 @@ async function sayWithSystem(text: string, lang: string | null, gender: string):
   await FlowBridge.sayNative(text, lang);
 }
 
+/** Fork: stops what is being said, when the user cuts Coucou short (voice-stop). */
+let stopSaying: (() => void) | null = null;
+
 async function sayMp3(base64: string): Promise<boolean> {
   try {
     const audio = new Audio(`data:audio/mpeg;base64,${base64}`);
@@ -498,6 +505,10 @@ async function sayMp3(base64: string): Promise<boolean> {
     await new Promise<void>((resolve) => {
       audio.onended = () => resolve();
       audio.onerror = () => resolve();
+      stopSaying = () => {
+        audio.pause();
+        resolve();
+      };
     });
     return true;
   } catch {
@@ -512,6 +523,7 @@ async function say(s: Say) {
     if (!(s.audio && (await sayMp3(s.audio)))) await sayWithSystem(s.text, s.lang, s.gender);
   } finally {
     speaking = false;
+    stopSaying = null;
     void FlowBridge.voiceDone(s.id);
   }
 }
@@ -549,6 +561,7 @@ async function main() {
     if (!inside) setHovered(false);
   });
   void onEvent<Say>("voice-say", (s) => void say(s));
+  void onEvent<number>("voice-stop", () => stopSaying?.());
   void onEvent<Settings>("settings-changed", (s) => {
     setLanguage(resolveLanguage(s.language, systemLanguages()));
     render();

@@ -113,6 +113,9 @@ pub struct Prefs {
     /// Fork: a name of the user's own that wakes it too, after "ok", "okay" or
     /// "hey" or on its own at the start (voice/wake.rs). Empty: only « Coucou ».
     pub voice_name: String,
+    /// Fork: « OK Coucou » through Claude Code with every tool and no permission
+    /// prompt (claude_code.rs). Off by default.
+    pub voice_full_access: bool,
     /// The other apps' sound is muted while Coucou listens to you (Windows).
     pub mute_others: bool,
     /// How Coucou answers out loud: "system", "elevenlabs" or "off".
@@ -142,6 +145,7 @@ impl Default for Prefs {
             open_at_launch: true,
             voice: false,
             voice_name: String::new(),
+            voice_full_access: false,
             mute_others: true,
             voice_output: "system".into(),
             voice_gender: "female".into(),

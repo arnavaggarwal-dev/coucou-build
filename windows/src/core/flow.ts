@@ -54,6 +54,8 @@ export interface FlowPrefs {
   voice: boolean;
   /** Fork: a name of the user's own that wakes « OK Coucou » too. */
   voiceName: string;
+  /** Fork: « OK Coucou » through Claude Code with every tool and no permission prompt. */
+  voiceFullAccess: boolean;
   voiceOutput: VoiceOutput;
   voiceGender: "female" | "male";
   /** The other apps go quiet while Coucou listens to you (Windows). */
