@@ -215,6 +215,10 @@ pub async fn voice_turn(model: &str, system: &str, messages: &[Value], tools: &[
     if !secrets::present(KEY) {
         let prompt = voice_transcript(messages);
         let mut system = format!("{system}\n\n{}", relay_tools(tools));
+        // Fork: look_at_screen saves a PNG; Claude Code sees it with Read.
+        system.push_str("\n\nWhen a tool result says a screenshot was saved, open that file with your Read tool to see \
+the screen before you answer or click.");
+        let shots = crate::voice::hands::screenshot_dir();
         if full_access {
             system.push_str("\n\nFull access is on: you also have Claude Code's own tools (shell, files, web) on this \
 computer, with no permission prompts. Use them when the user asks for something on the computer, then say briefly \
@@ -224,11 +228,11 @@ and truthfully what you did.");
             model,
             system: &system,
             prompt: &prompt,
-            tools: &["WebSearch", "WebFetch"],
-            read_dir: None,
+            tools: &["WebSearch", "WebFetch", "Read"],
+            read_dir: Some(&shots),
             full_access,
             // Work on the computer takes longer than an answer.
-            timeout: Duration::from_secs(if full_access { 180 } else { 30 }),
+            timeout: Duration::from_secs(if full_access { 180 } else { 45 }),
         };
         let reply = claude_code::ask(&request).await?;
         return Ok(relay_reply(&reply));
@@ -499,7 +503,12 @@ fn voice_transcript(messages: &[Value]) -> String {
                     match b["type"].as_str() {
                         Some("tool_use") => turns.push(format!("Assistant: TOOL {}", json!({ "name": b["name"], "input": b["input"] }))),
                         Some("tool_result") => {
-                            let result = b["content"].as_str().map(String::from).unwrap_or_else(|| b["content"].to_string());
+                            // Fork: text parts only; a screenshot's image stays out of the prompt.
+                            let result = match &b["content"] {
+                                Value::String(s) => s.clone(),
+                                Value::Array(parts) => parts.iter().filter_map(|p| p["text"].as_str()).collect::<Vec<_>>().join(" "),
+                                other => other.to_string(),
+                            };
                             turns.push(format!("Tool result: {result}"));
                         }
                         _ => {}
@@ -565,6 +574,17 @@ mod relay_tests {
         assert_eq!(v["stop_reason"], "end_turn");
         assert_eq!(v["content"][0]["text"], "It's 7 pm.");
         assert_eq!(relay_reply("TOOL not json")["stop_reason"], "end_turn");
+    }
+
+    #[test]
+    fn a_screenshot_result_reaches_claude_code_as_text_only() {
+        let messages = vec![json!({ "role": "user", "content": [{
+            "type": "tool_result", "tool_use_id": "t1",
+            "content": [{ "type": "text", "text": "Screenshot saved at C:\\s.png." },
+                        { "type": "image", "source": { "type": "base64", "media_type": "image/png", "data": "AAAA" } }]
+        }] })];
+        let text = voice_transcript(&messages);
+        assert_eq!(text, "Tool result: Screenshot saved at C:\\s.png.");
     }
 
     #[test]

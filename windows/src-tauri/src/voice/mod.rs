@@ -17,6 +17,7 @@
 // speech it heard it in. Without it, Parakeet listens as above.
 
 pub mod brain;
+pub mod hands;
 pub mod wake;
 
 use std::collections::HashMap;
@@ -558,6 +559,33 @@ pub fn run_tool(app: &AppHandle, name: &str, input: &Value) -> (String, bool) {
             }
             crate::platform::open_url(url);
             (format!("{url} opened in the default browser"), true)
+        }
+        // Fork: eyes and hands on the screen (hands.rs).
+        "look_at_screen" | "click" | "type_text" | "press_keys" | "scroll" => {
+            let xy = (input["x"].as_f64(), input["y"].as_f64());
+            let done = match name {
+                "look_at_screen" => hands::look(),
+                "click" => match xy {
+                    (Some(x), Some(y)) if x >= 0.0 && y >= 0.0 => {
+                        hands::click(x, y, input["button"] == "right", input["double"].as_bool().unwrap_or(false))
+                    }
+                    _ => Err("click needs x and y, pixels of the last screenshot.".into()),
+                },
+                "type_text" => hands::type_text(input["text"].as_str().unwrap_or("")),
+                "press_keys" => hands::press_keys(input["keys"].as_str().unwrap_or("")),
+                _ => hands::scroll(
+                    xy.0.zip(xy.1),
+                    input["direction"] != "up",
+                    input["amount"].as_i64().unwrap_or(5) as i32,
+                ),
+            };
+            match done {
+                Ok(said) => (said, name != "look_at_screen"),
+                Err(err) => {
+                    crate::log::line(format!("voice: {name} failed: {err}"));
+                    (err, false)
+                }
+            }
         }
         "prepare_email" => {
             let to = input["recipient"].as_str().unwrap_or("").trim().to_string();

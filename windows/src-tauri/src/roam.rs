@@ -37,7 +37,7 @@ pub const LABEL: &str = "roam";
 
 /// Screenshots are scaled down to this long edge: the Claude API resizes
 /// anything bigger anyway, so larger images only cost upload time.
-const MAX_EDGE: u32 = 1568;
+pub(crate) const MAX_EDGE: u32 = 1568;
 
 static ACTIVE: AtomicBool = AtomicBool::new(false);
 
@@ -267,7 +267,8 @@ pub fn pods_flight_end(app: AppHandle) {
     release_overlay();
 }
 
-fn capture(x: i32, y: i32, w: i32, h: i32, path: &PathBuf) -> Result<(), String> {
+/// Fork: also « OK Coucou »'s look at the screen (voice/hands.rs).
+pub(crate) fn capture(x: i32, y: i32, w: i32, h: i32, path: &PathBuf) -> Result<(), String> {
     if w <= 0 || h <= 0 {
         return Err("empty capture area".into());
     }

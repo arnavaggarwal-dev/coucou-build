@@ -83,6 +83,50 @@ fn tools() -> Vec<Value> {
                 "required": ["recipient", "subject", "body"]
             }
         }),
+        // Fork: eyes and hands on the screen (hands.rs).
+        json!({
+            "name": "look_at_screen",
+            "description": "Take a screenshot of the main screen to see what the user sees. Use it before clicking, and again after acting to check it worked.",
+            "input_schema": { "type": "object", "properties": {} }
+        }),
+        json!({
+            "name": "click",
+            "description": "Click on the screen at a point of the last screenshot, in its pixels.",
+            "input_schema": {
+                "type": "object",
+                "properties": {
+                    "x": { "type": "number" },
+                    "y": { "type": "number" },
+                    "button": { "type": "string", "enum": ["left", "right"] },
+                    "double": { "type": "boolean" }
+                },
+                "required": ["x", "y"]
+            }
+        }),
+        json!({
+            "name": "type_text",
+            "description": "Type text into whatever has the keyboard focus (click a field first).",
+            "input_schema": { "type": "object", "properties": { "text": { "type": "string" } }, "required": ["text"] }
+        }),
+        json!({
+            "name": "press_keys",
+            "description": "Press a key or a shortcut, keys joined with +: enter, esc, tab, ctrl+l, ctrl+t, ctrl+w, alt+tab, alt+f4, win, f5, up, down, pagedown, space, playpause…",
+            "input_schema": { "type": "object", "properties": { "keys": { "type": "string" } }, "required": ["keys"] }
+        }),
+        json!({
+            "name": "scroll",
+            "description": "Scroll up or down, at a point of the last screenshot if given (else where the mouse is). amount is in wheel steps, 5 by default.",
+            "input_schema": {
+                "type": "object",
+                "properties": {
+                    "direction": { "type": "string", "enum": ["up", "down"] },
+                    "amount": { "type": "integer" },
+                    "x": { "type": "number" },
+                    "y": { "type": "number" }
+                },
+                "required": ["direction"]
+            }
+        }),
         json!({ "type": "web_search_20250305", "name": "web_search", "max_uses": 3 }),
     ]
 }
@@ -98,6 +142,11 @@ no markdown, no lists, no emojis, no links.\n\
 Act with the tools instead of describing: pills, music, service_info for the user's own data, open_app, \
 prepare_email, and web_search for anything current (weather, news, scores, prices, facts you are not sure of). \
 Never invent the user's data.\n\
+You can see and use this computer like a person: look_at_screen shows you the screen, then click, type_text, \
+press_keys and scroll act on it. Never say you can't see the screen or can't do something on the computer: look, \
+act, then look again to check it worked. If no tool does it directly, find a way with the ones you have \
+(keyboard shortcuts, the browser's address bar, open_app, open_link). Ask the user first before anything that \
+sends a message, posts, buys or deletes.\n\
 Email: gather the recipient's address, the subject and what to say (write the text yourself from what the user \
 wants to say, in the language they used), asking for what is missing one short question at a time, then call \
 prepare_email. The email is never sent by you: the user checks it in their mail app and sends it.\n\
@@ -126,7 +175,8 @@ impl Brain {
         let full_access = crate::flow::get(app).is_some_and(|f| f.store.lock().unwrap().prefs.voice_full_access);
         let mut acted = false;
         let mut spoken = String::new();
-        for _ in 0..5 {
+        // Fork: 12 steps, room for look, click, look again on the screen.
+        for _ in 0..12 {
             let turn = tauri::async_runtime::block_on(async {
                 match crate::claude::voice_turn(FAST_MODEL, &system, &self.messages, &tools, full_access).await {
                     Ok(v) => Ok(v),
@@ -163,9 +213,18 @@ impl Brain {
             }
             let mut results = Vec::new();
             for u in uses {
-                let (result, did) = super::run_tool(app, u["name"].as_str().unwrap_or(""), &u["input"]);
+                let name = u["name"].as_str().unwrap_or("");
+                let (result, did) = super::run_tool(app, name, &u["input"]);
                 acted |= did;
-                results.push(json!({ "type": "tool_result", "tool_use_id": u["id"], "content": result }));
+                // Fork: the API path sees the screenshot itself; Claude Code reads the file.
+                let content = match (name, super::hands::image_block()) {
+                    ("look_at_screen", Some(image)) if result.starts_with("Screenshot") => {
+                        self.forget_screenshots();
+                        json!([{ "type": "text", "text": result }, image])
+                    }
+                    _ => json!(result),
+                };
+                results.push(json!({ "type": "tool_result", "tool_use_id": u["id"], "content": content }));
             }
             self.messages.push(json!({ "role": "user", "content": results }));
             spoken.clear();
@@ -184,6 +243,20 @@ impl Brain {
             cut += 1;
         }
         self.messages.drain(..cut.min(self.messages.len() - 1));
+    }
+
+    /// Fork: only the newest screenshot stays in the conversation; older ones
+    /// become their text, so each turn doesn't resend every image.
+    fn forget_screenshots(&mut self) {
+        for m in &mut self.messages {
+            let Some(blocks) = m["content"].as_array_mut() else { continue };
+            for b in blocks {
+                let text = b["content"].as_array().map(|parts| parts.iter().filter_map(|p| p["text"].as_str()).collect::<Vec<_>>().join(" "));
+                if let Some(text) = text {
+                    b["content"] = json!(text);
+                }
+            }
+        }
     }
 
     /// The API refuses a history ending on a tool call with no result after it.
