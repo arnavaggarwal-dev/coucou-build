@@ -209,20 +209,22 @@ pub async fn complete(model: &str, system: &str, user: &str, max_tokens: u32, ti
 /// One turn of « OK Coucou »'s conversation with tools: the API's whole answer
 /// (content blocks and stop_reason).
 pub async fn voice_turn(model: &str, system: &str, messages: &[Value], tools: &[Value]) -> Result<Value, String> {
-    // Fork: no API key, Claude Code answers in words (with web search). It
-    // can't run Coucou's own tools, so the turn ends with its answer.
+    // Fork: no API key, Claude Code answers (with its own web search). It can't
+    // call Coucou's tools itself: they are described to it, it answers with a
+    // TOOL line, and that comes back as a tool call for brain.rs to run.
     if !secrets::present(KEY) {
         let prompt = voice_transcript(messages);
+        let system = format!("{system}\n\n{}", relay_tools(tools));
         let request = claude_code::Request {
             model,
-            system,
+            system: &system,
             prompt: &prompt,
             tools: &["WebSearch", "WebFetch"],
             read_dir: None,
             timeout: Duration::from_secs(30),
         };
         let reply = claude_code::ask(&request).await?;
-        return Ok(json!({ "content": [{ "type": "text", "text": reply }], "stop_reason": "end_turn" }));
+        return Ok(relay_reply(&reply));
     }
     let key = secrets::get(KEY).ok_or_else(|| t("API key missing. Open settings."))?;
     let endpoint = endpoint()?;
@@ -473,20 +475,111 @@ mod tests {
 }
 
 /// Fork: « OK Coucou »'s conversation as plain text for Claude Code: the words
-/// of each turn (tool calls and results left out), the last one the question.
+/// of each turn, the tools it asked for and what they gave, the last one the
+/// question or a tool's result.
 fn voice_transcript(messages: &[Value]) -> String {
-    let words = |m: &Value| -> String {
+    let mut turns: Vec<String> = Vec::new();
+    for m in messages {
+        let speaker = if m["role"] == "user" { "User" } else { "Assistant" };
         match &m["content"] {
-            Value::String(s) => s.clone(),
-            Value::Array(blocks) => blocks.iter().filter_map(|b| b["text"].as_str()).collect::<Vec<_>>().join(" "),
-            _ => String::new(),
+            Value::String(s) if !s.trim().is_empty() => turns.push(format!("{speaker}: {}", s.trim())),
+            Value::Array(blocks) => {
+                let words = blocks.iter().filter_map(|b| b["text"].as_str()).collect::<Vec<_>>().join(" ");
+                if !words.trim().is_empty() {
+                    turns.push(format!("{speaker}: {}", words.trim()));
+                }
+                for b in blocks {
+                    match b["type"].as_str() {
+                        Some("tool_use") => turns.push(format!("Assistant: TOOL {}", json!({ "name": b["name"], "input": b["input"] }))),
+                        Some("tool_result") => {
+                            let result = b["content"].as_str().map(String::from).unwrap_or_else(|| b["content"].to_string());
+                            turns.push(format!("Tool result: {result}"));
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            _ => {}
         }
-    };
-    let turns: Vec<String> = messages
-        .iter()
-        .map(|m| (m["role"].as_str().unwrap_or(""), words(m)))
-        .filter(|(_, w)| !w.trim().is_empty())
-        .map(|(role, w)| format!("{}: {}", if role == "user" { "User" } else { "Assistant" }, w.trim()))
-        .collect();
+    }
     turns.join("\n\n")
+}
+
+/// Fork: Coucou's own tools, described for Claude Code, which can't call them
+/// itself. Anthropic's server tools (web search) are left out: Claude Code
+/// searches with its own.
+fn relay_tools(tools: &[Value]) -> String {
+    let list: Vec<String> = tools
+        .iter()
+        .filter(|t| t.get("type").is_none())
+        .map(|t| format!("- {}: {} Input: {}", t["name"].as_str().unwrap_or(""), t["description"].as_str().unwrap_or(""), t["input_schema"]))
+        .collect();
+    if list.is_empty() {
+        return String::new();
+    }
+    format!(
+        "Coucou's tools, which you can't call directly. To use one, reply with exactly one line and nothing else: \
+TOOL {{\"name\": \"<tool>\", \"input\": {{...}}}}. Coucou runs it and asks you again with the result; then answer \
+the user, or use another tool. Use your own WebSearch for anything current.\n{}",
+        list.join("\n")
+    )
+}
+
+/// Fork: Claude Code's answer as the API would give it: a TOOL line becomes a
+/// tool call, anything else is the spoken answer.
+fn relay_reply(reply: &str) -> Value {
+    let call = reply
+        .lines()
+        .find_map(|l| l.trim().strip_prefix("TOOL "))
+        .and_then(|j| serde_json::from_str::<Value>(j.trim()).ok())
+        .filter(|v| v["name"].as_str().is_some_and(|n| !n.is_empty()));
+    match call {
+        Some(v) => {
+            let id = format!("relay_{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0));
+            let input = if v["input"].is_object() { v["input"].clone() } else { json!({}) };
+            json!({ "content": [{ "type": "tool_use", "id": id, "name": v["name"], "input": input }], "stop_reason": "tool_use" })
+        }
+        None => json!({ "content": [{ "type": "text", "text": reply }], "stop_reason": "end_turn" }),
+    }
+}
+
+#[cfg(test)]
+mod relay_tests {
+    use super::*;
+
+    #[test]
+    fn a_tool_line_becomes_a_tool_call() {
+        let v = relay_reply("TOOL {\"name\": \"open_app\", \"input\": {\"name\": \"Brave\"}}");
+        assert_eq!(v["stop_reason"], "tool_use");
+        assert_eq!(v["content"][0]["name"], "open_app");
+        assert_eq!(v["content"][0]["input"]["name"], "Brave");
+        let v = relay_reply("It's 7 pm.");
+        assert_eq!(v["stop_reason"], "end_turn");
+        assert_eq!(v["content"][0]["text"], "It's 7 pm.");
+        assert_eq!(relay_reply("TOOL not json")["stop_reason"], "end_turn");
+    }
+
+    #[test]
+    fn the_transcript_shows_tool_calls_and_results() {
+        let messages = vec![
+            json!({ "role": "user", "content": "open breath" }),
+            json!({ "role": "assistant", "content": [{ "type": "tool_use", "id": "a", "name": "open_app", "input": { "name": "Breath" } }] }),
+            json!({ "role": "user", "content": [{ "type": "tool_result", "tool_use_id": "a", "content": "No app named Breath." }] }),
+        ];
+        let text = voice_transcript(&messages);
+        assert!(text.starts_with("User: open breath"));
+        assert!(text.contains("Assistant: TOOL {"));
+        assert!(text.ends_with("Tool result: No app named Breath."));
+    }
+
+    #[test]
+    fn only_coucous_own_tools_are_described() {
+        let tools = vec![
+            json!({ "name": "open_app", "description": "Open an app.", "input_schema": { "type": "object" } }),
+            json!({ "type": "web_search_20250305", "name": "web_search" }),
+        ];
+        let text = relay_tools(&tools);
+        assert!(text.contains("- open_app: Open an app."));
+        assert!(!text.contains("web_search"));
+    }
 }

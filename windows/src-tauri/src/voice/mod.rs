@@ -464,7 +464,91 @@ fn open_app(name: &str) -> (String, bool) {
             launch();
             (format!("{label} opened"), true)
         }
-        None => (format!("No app named {name} on this computer."), false),
+        None => {
+            // Fork: Parakeet may have misheard the name ("Breath" for "Brave"):
+            // the closest installed apps, for Claude to open the one meant.
+            let close = similar_apps(&wanted);
+            if close.is_empty() {
+                (format!("No app named {name} on this computer."), false)
+            } else {
+                let list = close.join(", ");
+                (format!("No app named {name}. The closest installed apps: {list}. The name may have been misheard: if one of them is clearly what the user meant, open it; otherwise ask."), false)
+            }
+        }
+    }
+}
+
+/// Fork: edits needed to turn one name into the other (Levenshtein).
+fn edit_distance(a: &str, b: &str) -> usize {
+    let b: Vec<char> = b.chars().collect();
+    let mut row: Vec<usize> = (0..=b.len()).collect();
+    for (i, ca) in a.chars().enumerate() {
+        let mut prev = row[0];
+        row[0] = i + 1;
+        for (j, cb) in b.iter().enumerate() {
+            let here = row[j + 1];
+            row[j + 1] = (prev + usize::from(ca != *cb)).min(row[j] + 1).min(here + 1);
+            prev = here;
+        }
+    }
+    row[b.len()]
+}
+
+/// Fork: installed apps whose name, or its first word, is within a few edits of
+/// `wanted` (already normalized), closest first, five at most.
+fn similar_apps(wanted: &str) -> Vec<String> {
+    let limit = (wanted.chars().count() / 2).max(2);
+    let mut found: Vec<(usize, String)> = Vec::new();
+    for label in app_labels() {
+        let norm = wake::normalize(&label);
+        let first = norm.split(' ').next().unwrap_or("").to_string();
+        let d = edit_distance(wanted, &norm).min(edit_distance(wanted, &first));
+        if d <= limit && !found.iter().any(|(_, l)| *l == label) {
+            found.push((d, label));
+        }
+    }
+    found.sort();
+    found.into_iter().take(5).map(|(_, l)| l).collect()
+}
+
+/// The Start menu's app names.
+#[cfg(windows)]
+fn app_labels() -> Vec<String> {
+    let mut out = Vec::new();
+    let mut stack: Vec<std::path::PathBuf> = ["APPDATA", "ProgramData"]
+        .iter()
+        .filter_map(|v| std::env::var_os(v))
+        .map(|p| std::path::PathBuf::from(p).join("Microsoft\\Windows\\Start Menu\\Programs"))
+        .collect();
+    while let Some(dir) = stack.pop() {
+        let Ok(entries) = std::fs::read_dir(&dir) else { continue };
+        for e in entries.flatten() {
+            let path = e.path();
+            if path.is_dir() {
+                stack.push(path);
+            } else if path.extension().is_some_and(|x| x.eq_ignore_ascii_case("lnk")) {
+                out.push(path.file_stem().unwrap_or_default().to_string_lossy().into_owned());
+            }
+        }
+    }
+    out
+}
+
+/// ponytail: no suggestions on Linux yet, its .desktop names would need parsing again.
+#[cfg(not(windows))]
+fn app_labels() -> Vec<String> {
+    Vec::new()
+}
+
+#[cfg(test)]
+mod app_tests {
+    use super::edit_distance;
+
+    #[test]
+    fn a_misheard_app_name_is_a_few_edits_away() {
+        assert_eq!(edit_distance("breath", "brave"), 3);
+        assert_eq!(edit_distance("brave", "brave"), 0);
+        assert_eq!(edit_distance("", "abc"), 3);
     }
 }
 
