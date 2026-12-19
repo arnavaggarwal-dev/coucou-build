@@ -1,6 +1,8 @@
 // « OK Coucou »: hearing the wake phrase in what Parakeet wrote, and telling
 // speech from silence on the microphone. Nothing here touches the OS.
 
+use crate::notes::builder::TimedWord;
+
 /// Lower case, accents gone, everything but letters and digits a space.
 pub fn normalize(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
@@ -94,6 +96,20 @@ pub fn after_wake_named(text: &str, name: &str) -> Option<String> {
     after_wake(text)
 }
 
+/// Fork: what follows the wake phrase the keyword spotter heard, in Parakeet's
+/// transcript of the stretch of speech it was in (`words` timed from its
+/// start). Parakeet's text after the wake phrase when it spells it in a way
+/// `after_wake_named` knows; else the words that start once the phrase is
+/// over, `spoken` seconds (how long the spotter heard it for) after the first.
+pub fn after_spotted(text: &str, words: &[TimedWord], name: &str, spoken: f64) -> String {
+    if let Some(rest) = after_wake_named(text, name) {
+        return rest;
+    }
+    let Some(first) = words.first() else { return String::new() };
+    let rest: Vec<&str> = words.iter().filter(|w| w.start >= first.start + spoken).map(|w| w.text.as_str()).collect();
+    rest.join(" ").trim_start_matches([',', '.', '!', ' ']).trim().to_string()
+}
+
 pub fn after_wake(text: &str) -> Option<String> {
     let words: Vec<&str> = text.split_whitespace().collect();
     let norm: Vec<String> = words.iter().map(|w| normalize(w)).collect();
@@ -109,14 +125,15 @@ pub fn after_wake(text: &str) -> Option<String> {
         if let Some(j) = ok_end {
             // A word made of two ("ok coucou" written as one token is rare but happens).
             if let Some(w) = norm.get(j) {
-                let parts: Vec<&str> = w.split(' ').collect();
-                if parts.len() == 1 && is_coucou(parts[0]) {
-                    return Some(words[j + 1..].join(" ").trim_start_matches([',', '.', '!', ' ']).trim().to_string());
-                }
+                // Fork: the pair first, "goo goo" is one coucou, not "goo" and a question.
                 if let Some(next) = norm.get(j + 1) {
                     if is_coucou_pair(w, next) {
                         return Some(words[j + 2..].join(" ").trim_start_matches([',', '.', '!', ' ']).trim().to_string());
                     }
+                }
+                let parts: Vec<&str> = w.split(' ').collect();
+                if parts.len() == 1 && is_coucou(parts[0]) {
+                    return Some(words[j + 1..].join(" ").trim_start_matches([',', '.', '!', ' ']).trim().to_string());
                 }
             }
         }
@@ -167,7 +184,7 @@ impl Default for Vad {
 }
 
 impl Vad {
-    #[cfg(test)]
+    /// Fork: also read by the listening loop (a sentence begun in time counts).
     pub fn in_speech(&self) -> bool {
         self.in_speech
     }
@@ -277,6 +294,22 @@ mod tests {
         assert_eq!(after_wake("on a dit coucou à Paul"), None);
         assert_eq!(after_wake("ok let's go"), None);
         assert_eq!(normalize("Ça VA, Élodie ?"), "ca va elodie");
+    }
+
+    #[test]
+    fn the_question_after_what_the_spotter_heard() {
+        let timed = |list: &[(&str, f64)]| list.iter().map(|&(text, start)| TimedWord { text: text.into(), start, end: start + 0.3 }).collect::<Vec<_>>();
+        // Parakeet spelled the wake phrase in a way after_wake knows: its text.
+        let words = timed(&[("Okay", 0.3), ("goo,", 0.6), ("what", 1.1), ("time", 1.3), ("is", 1.5), ("it?", 1.6)]);
+        assert_eq!(after_spotted("Okay goo, what time is it?", &words, "", 0.5), "what time is it?");
+        // It didn't ("Okay, Google"): the words once the phrase is over.
+        let words = timed(&[("Okay,", 0.3), ("Google,", 0.6), ("what", 1.1), ("time", 1.3), ("is", 1.5), ("it?", 1.6)]);
+        assert_eq!(after_spotted("Okay, Google, what time is it?", &words, "", 0.6), "what time is it?");
+        // The wake name, spelled by Parakeet as two words.
+        let words = timed(&[("So", 0.3), ("Raj,", 0.5), ("open", 0.9), ("Spotify.", 1.2)]);
+        assert_eq!(after_spotted("So Raj, open Spotify.", &words, "Sivraj", 0.4), "open Spotify.");
+        assert_eq!(after_spotted("So Raj.", &timed(&[("So", 0.3), ("Raj.", 0.5)]), "Sivraj", 0.4), "");
+        assert_eq!(after_spotted("", &[], "", 0.5), "");
     }
 
     #[test]

@@ -62,7 +62,7 @@ fn tools() -> Vec<Value> {
         }),
         json!({
             "name": "open_app",
-            "description": "Open an app on this computer by name (Firefox, VS Code, Notion, Spotify…).",
+            "description": "Open an installed app on this computer by name (Firefox, VS Code, Notion, Spotify…). For a website (YouTube, Gmail, a web page), use open_link instead.",
             "input_schema": { "type": "object", "properties": { "name": { "type": "string" } }, "required": ["name"] }
         }),
         json!({

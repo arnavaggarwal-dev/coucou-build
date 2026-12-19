@@ -4,7 +4,7 @@
 import { h, clear } from "../../views/dom";
 import { t } from "../../i18n/i18n";
 import { Bridge } from "../../core/bridge";
-import type { VoiceOutput } from "../../core/flow";
+import { FlowBridge, type VoiceOutput } from "../../core/flow";
 import type { HubContext } from "../shell";
 import { button, card, divider, label, row, segmented, toggle } from "../ui";
 import { modelsControl } from "./flowsettings";
@@ -66,6 +66,11 @@ export async function voicePage(page: HTMLElement, ctx: HubContext) {
     divider(),
     row(t("Parakeet, on your computer"), t("Hears « OK Coucou » here, without the internet."), modelsControl(ctx, () => ctx.navigate("voice"))),
   );
+  // Fork: the wake word spotter, for those who downloaded Parakeet before it came.
+  if (ready && !status.models.kws) {
+    main.append(divider(), row(t("Wake word spotter"), t("A small model that listens for « OK Coucou », so Parakeet only runs once it hears it."),
+      button(t("Download"), () => void FlowBridge.download(), "primary")));
+  }
   if (prefs.voice && !status.claudeReady) {
     main.append(h("div", { class: "hub-warn", text: t("Coucou answers with Claude: add your Claude key in Notch → Chat.") }));
   } else if (prefs.voice && !ready) {

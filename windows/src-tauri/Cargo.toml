@@ -46,6 +46,10 @@ futures-util = { version = "0.3", default-features = false, features = ["sink"] 
 # on this computer: sherpa-onnx (Apache-2.0) with NVIDIA's Parakeet, linked
 # statically (onnxruntime included), the models downloaded on the user's click.
 sherpa-onnx = { version = "1.13.8", default-features = false, features = ["static"] }
+# Fork: the wake word spotter's model only comes as a .tar.bz2 (speech/kws.rs).
+# Both crates are already in the tree: sherpa-onnx-sys builds with them.
+bzip2 = "0.5"
+tar = { version = "0.4", default-features = false }
 # The microphone, and the computer's own sound for the Notetaker (WASAPI
 # loopback on Windows, a PulseAudio/PipeWire monitor on Linux). Apache-2.0.
 cpal = "0.18"

@@ -8914,6 +8914,36 @@
       "ko": "« Coucou » 외에도 « OK », « Hey » 또는 이 이름만 말해서 깨울 수 있어요.",
       "ja": "« Coucou » に加えて、« OK »、« Hey » またはこの名前だけでも呼び出せます。"
     },
+    "Wake word spotter": {
+      "zh-Hans": "唤醒词检测器",
+      "hi": "वेक वर्ड डिटेक्टर",
+      "es": "Detector de palabra de activación",
+      "ar": "كاشف كلمة التنبيه",
+      "fr": "Détecteur du mot de réveil",
+      "bn": "জাগানোর শব্দ শনাক্তকারী",
+      "pt-BR": "Detector da palavra de ativação",
+      "ru": "Детектор слова вызова",
+      "id": "Pendeteksi kata pemanggil",
+      "de": "Weckwort-Erkennung",
+      "tr": "Uyandırma sözcüğü algılayıcı",
+      "ko": "호출어 감지기",
+      "ja": "ウェイクワード検出"
+    },
+    "A small model that listens for « OK Coucou », so Parakeet only runs once it hears it.": {
+      "zh-Hans": "一个小模型专门监听 « OK Coucou »，听到后才运行 Parakeet。",
+      "hi": "एक छोटा मॉडल « OK Coucou » सुनता रहता है, ताकि Parakeet तभी चले जब वह इसे सुन ले।",
+      "es": "Un modelo pequeño escucha « OK Coucou », así Parakeet solo se ejecuta cuando lo oye.",
+      "ar": "نموذج صغير يستمع إلى « OK Coucou »، فلا يعمل Parakeet إلا بعد سماعها.",
+      "fr": "Un petit modèle guette « OK Coucou » : Parakeet ne tourne qu'une fois qu'il l'a entendu.",
+      "bn": "একটি ছোট মডেল « OK Coucou » শোনে, তাই সেটি শুনলেই কেবল Parakeet চলে।",
+      "pt-BR": "Um modelo pequeno escuta « OK Coucou », assim o Parakeet só roda quando ele ouve.",
+      "ru": "Небольшая модель слушает « OK Coucou », и Parakeet запускается, только когда она это услышит.",
+      "id": "Model kecil yang mendengarkan « OK Coucou », jadi Parakeet hanya berjalan setelah mendengarnya.",
+      "de": "Ein kleines Modell lauscht auf « OK Coucou », damit Parakeet erst läuft, wenn es das hört.",
+      "tr": "Küçük bir model « OK Coucou »yu dinler, Parakeet yalnızca onu duyunca çalışır.",
+      "ko": "작은 모델이 « OK Coucou »를 듣고 있다가, 들었을 때만 Parakeet이 실행돼요.",
+      "ja": "小さなモデルが « OK Coucou » を聞き取り、聞こえたときだけ Parakeet が動きます。"
+    },
     "Full access to this computer": {
       "zh-Hans": "完全访问这台电脑",
       "hi": "इस कंप्यूटर तक पूरी पहुँच",

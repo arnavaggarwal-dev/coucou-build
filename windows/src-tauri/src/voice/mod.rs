@@ -11,6 +11,10 @@
 //
 // It stops listening while you dictate, while a call is recorded and while it
 // speaks itself.
+//
+// Fork: with the wake word spotter downloaded (speech/kws.rs), a small model
+// listens for « OK Coucou » instead, and Parakeet only runs on the stretch of
+// speech it heard it in. Without it, Parakeet listens as above.
 
 pub mod brain;
 pub mod wake;
@@ -136,6 +140,18 @@ fn run(app: AppHandle, stop: Arc<AtomicBool>) {
     let quiet = || crate::flow::get(&app).is_some_and(|f| f.store.lock().unwrap().prefs.mute_others);
     // Fork: the user's own wake name, read each time so a change applies at once.
     let wake_name = || crate::flow::get(&app).map(|f| f.store.lock().unwrap().prefs.voice_name.clone()).unwrap_or_default();
+    // Fork: the wake word spotter, when its model is there (else Parakeet listens).
+    let mut spotter = speech::kws::Spotter::load();
+    if spotter.is_none() && speech::kws::KWS.is_present() {
+        crate::log::line("voice: the keyword spotter could not be loaded");
+    }
+    let mut by_spotter: Option<bool> = None;
+    // How long the wake phrase the spotter heard took to say, until Parakeet has
+    // the stretch of speech it is in.
+    let mut spotted: Option<f64> = None;
+    // The last stretch of speech while waiting, in case the spotter hears the
+    // wake phrase in it only once it ended.
+    let mut last: Option<(Vec<f32>, Instant)> = None;
     while !stop.load(Ordering::Relaxed) {
         // Listening for a question or an answer: the other apps are quiet.
         let asking = matches!(mode, Mode::Command { .. } | Mode::FollowUp { .. });
@@ -168,19 +184,68 @@ fn run(app: AppHandle, stop: Arc<AtomicBool>) {
         // Dictation and calls have the microphone: Coucou doesn't listen meanwhile.
         if pill::dictating(&app) || crate::notes::is_recording(&app) {
             vad.reset();
+            spotted = None;
+            if let Some(s) = spotter.as_mut() {
+                s.reset();
+            }
             continue;
         }
         let Some(chunk) = chunk else { continue };
-        for segment in vad.feed(&chunk) {
-            if segment.len() < speech::SAMPLE_RATE as usize * 35 / 100 {
+        // Fork: the spotter listens for the wake phrase while it can spell the wake name.
+        let name = wake_name();
+        let spotting = spotter.as_mut().is_some_and(|s| s.set_name(&name));
+        if by_spotter != Some(spotting) {
+            by_spotter = Some(spotting);
+            crate::log::line(if spotting { "voice: wake word by keyword spotter" } else { "voice: wake word by Parakeet" });
+        }
+        let heard_now = if spotting { spotter.as_mut().and_then(|s| s.feed(&chunk)) } else { None };
+        let mut segments = vad.feed(&chunk);
+        if spotting && matches!(mode, Mode::Wake) {
+            if let Some(h) = heard_now {
+                crate::log::line(format!("voice: keyword heard: {}", h.keyword));
+                spotted = Some(h.spoken);
+            }
+            if spotted.is_none() {
+                // Nothing heard: Parakeet doesn't run.
+                if let Some(s) = segments.pop() {
+                    last = Some((s, now));
+                }
                 continue;
             }
-            let Some(heard) = speech::transcribe(&segment).map(|t| t.text.trim().to_string()) else { continue };
-            if heard.is_empty() {
+            if segments.is_empty() && !vad.in_speech() {
+                // The stretch it was heard in ended a moment before: that one. Else
+                // the question comes next.
+                match last.take().filter(|(_, at)| now.duration_since(*at) < Duration::from_secs(2)) {
+                    Some((s, _)) => segments.push(s),
+                    None => {
+                        spotted = None;
+                        hide_at = None;
+                        show(&app, Some(VoiceView { phase: "listening".into(), heard: String::new(), answer: String::new() }));
+                        mode = Mode::Command { text: String::new(), until: now + Duration::from_secs(7) };
+                        vad.hangover = 40;
+                        continue;
+                    }
+                }
+            }
+        }
+        for segment in segments {
+            // Fork: the stretch the spotter heard the wake phrase in.
+            let woke = matches!(mode, Mode::Wake) && spotted.is_some();
+            if segment.len() < speech::SAMPLE_RATE as usize * 35 / 100 && !woke {
                 continue;
             }
+            let Some(transcript) = speech::transcribe(&segment) else { continue };
+            let heard = transcript.text.trim().to_string();
+            if heard.is_empty() && !woke {
+                continue;
+            }
+            let rest = match spotted.take().filter(|_| woke) {
+                Some(spoken) => Some(wake::after_spotted(&heard, &transcript.words, &name, spoken)),
+                None if matches!(mode, Mode::Wake) => wake::after_wake_named(&heard, &name),
+                None => None,
+            };
             let question = match &mut mode {
-                Mode::Wake => match wake::after_wake_named(&heard, &wake_name()) {
+                Mode::Wake => match rest {
                     Some(rest) => {
                         crate::log::line("voice: « OK Coucou » heard");
                         hide_at = None;
@@ -228,8 +293,11 @@ fn run(app: AppHandle, stop: Arc<AtomicBool>) {
                     break;
                 }
                 show(&app, Some(VoiceView { phase: "speaking".into(), heard: question.clone(), answer: answer.clone() }));
-                let barge = speak_listening(&app, &answer, &rx, &mut vad, &wake_name(), &stop);
+                let barge = speak_listening(&app, &answer, &rx, &mut vad, &name, &stop, if spotting { spotter.as_mut() } else { None });
                 vad.reset();
+                if let Some(s) = spotter.as_mut() {
+                    s.reset();
+                }
                 // Drop what the microphone heard of Coucou's own voice.
                 while rx.try_recv().is_ok() {}
                 match barge {
@@ -281,6 +349,7 @@ fn speak_listening(
     vad: &mut wake::Vad,
     name: &str,
     stop: &AtomicBool,
+    mut spotter: Option<&mut speech::kws::Spotter>,
 ) -> Option<String> {
     let (output, gender) = crate::flow::get(app)
         .map(|f| {
@@ -302,6 +371,17 @@ fn speak_listening(
     let mut barge = None;
     while barge.is_none() && !stop.load(Ordering::Relaxed) && Instant::now() < until && done.try_recv().is_err() {
         let Ok(chunk) = mic.recv_timeout(Duration::from_millis(100)) else { continue };
+        // Fork: the spotter hears the wake phrase over Coucou's voice, Parakeet
+        // only runs on the stretch of speech it is in. Coucou stops at once.
+        if let Some(s) = spotter.as_deref_mut() {
+            vad.feed(&chunk);
+            if let Some(h) = s.feed(&chunk) {
+                crate::log::line(format!("voice: keyword heard: {}", h.keyword));
+                let _ = app.emit_to(pill::LABEL, "voice-stop", id);
+                barge = Some(rest_of_stretch(mic, vad, name, stop));
+            }
+            continue;
+        }
         for segment in vad.feed(&chunk) {
             if segment.len() < speech::SAMPLE_RATE as usize * 35 / 100 {
                 continue;
@@ -319,6 +399,23 @@ fn speak_listening(
         let _ = app.emit_to(pill::LABEL, "voice-stop", id);
     }
     barge
+}
+
+/// Fork: once the spotter heard the wake phrase over Coucou's voice, the rest
+/// of the stretch of speech it is in, through Parakeet: what was said after the
+/// wake phrase. Empty when Parakeet spells the phrase some other way (that
+/// stretch holds Coucou's own words too) or it already ended: the question
+/// comes next.
+fn rest_of_stretch(mic: &mpsc::Receiver<Vec<f32>>, vad: &mut wake::Vad, name: &str, stop: &AtomicBool) -> String {
+    let until = Instant::now() + Duration::from_secs(14);
+    while vad.in_speech() && !stop.load(Ordering::Relaxed) && Instant::now() < until {
+        let Ok(chunk) = mic.recv_timeout(Duration::from_millis(100)) else { continue };
+        if let Some(segment) = vad.feed(&chunk).pop() {
+            let heard = speech::transcribe(&segment).map(|t| t.text).unwrap_or_default();
+            return wake::after_wake_named(heard.trim(), name).unwrap_or_default();
+        }
+    }
+    String::new()
 }
 
 /// Fork: what, said after the wake phrase over Coucou's answer, only stops it.

@@ -161,7 +161,7 @@ const DEFAULT_STATUS: FlowStatus = {
     defaultStyle: "natural", summaryEngine: "claude", openAtLaunch: true, voice: false, voiceName: "", voiceFullAccess: false, voiceOutput: "system", voiceGender: "female", muteOthers: true,
     oneTapHandsFree: false, stream: true,
   },
-  models: { parakeet: { state: "missing" }, downloadMb: 700 },
+  models: { parakeet: { state: "missing" }, downloadMb: 700, kws: false },
   keys: "ok",
   hasClaudeKey: false, claudeReady: false,
   mics: [],

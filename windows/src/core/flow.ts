@@ -75,6 +75,8 @@ export type ModelState =
 export interface ModelsStatus {
   parakeet: ModelState;
   downloadMb: number;
+  /** Fork: the wake word spotter's model is downloaded too. */
+  kws: boolean;
 }
 
 export interface FlowStatus {

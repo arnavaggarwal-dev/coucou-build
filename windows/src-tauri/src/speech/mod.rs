@@ -8,6 +8,7 @@
 // ~/.local/share/coucou/Models (Linux). From then on everything runs offline.
 
 pub mod audio;
+pub mod kws;
 
 use std::io::Write;
 use std::path::PathBuf;
@@ -131,6 +132,8 @@ pub struct ModelsStatus {
     pub parakeet: ModelState,
     /// Size of the whole download in MB, both sets.
     pub download_mb: u64,
+    /// Fork: the wake word spotter's model is downloaded too (kws.rs).
+    pub kws: bool,
 }
 
 struct Downloads {
@@ -156,7 +159,11 @@ pub fn status() -> ModelsStatus {
     } else {
         ModelState::Missing
     };
-    ModelsStatus { parakeet, download_mb: (PARAKEET.total_size() + DIARIZER.total_size()) / 1_000_000 }
+    ModelsStatus {
+        parakeet,
+        download_mb: (PARAKEET.total_size() + DIARIZER.total_size() + kws::ARCHIVE_SIZE) / 1_000_000,
+        kws: kws::KWS.is_present(),
+    }
 }
 
 pub fn is_ready() -> bool {
@@ -193,6 +200,10 @@ pub fn download(app: AppHandle) {
             Ok(()) => {
                 crate::log::line("speech models downloaded");
                 preload();
+                // Fork: « OK Coucou » starts again, to listen with the spotter.
+                if crate::voice::is_listening() {
+                    crate::voice::restart(&app);
+                }
             }
             Err(err) => crate::log::line(format!("speech models download failed: {err}")),
         }
@@ -201,7 +212,9 @@ pub fn download(app: AppHandle) {
 }
 
 async fn download_all(app: &AppHandle) -> Result<(), String> {
-    let total = PARAKEET.total_size() + DIARIZER.total_size();
+    // Fork: the wake word spotter's archive comes with them, when it is missing.
+    let kws_missing = !kws::KWS.is_present();
+    let total = PARAKEET.total_size() + DIARIZER.total_size() + if kws_missing { kws::ARCHIVE_SIZE } else { 0 };
     let mut done: u64 = 0;
     let client = reqwest::Client::builder()
         .connect_timeout(Duration::from_secs(20))
@@ -219,40 +232,67 @@ async fn download_all(app: &AppHandle) -> Result<(), String> {
                 done += file.size;
                 continue;
             }
-            let part = dir.join(format!("{}.part", file.name));
-            let mut response = client.get(file.url).send().await.map_err(|e| e.to_string())?;
-            if !response.status().is_success() {
-                return Err(format!("{} — HTTP {}", file.name, response.status().as_u16()));
-            }
-            let mut out = std::fs::File::create(&part).map_err(|e| e.to_string())?;
-            let mut hash = ring::digest::Context::new(&ring::digest::SHA256);
-            let mut got: u64 = 0;
-            while let Some(chunk) = response.chunk().await.map_err(|e| e.to_string())? {
-                out.write_all(&chunk).map_err(|e| e.to_string())?;
-                hash.update(&chunk);
-                got += chunk.len() as u64;
-                if got > file.size {
-                    break;
-                }
-                if last_emit.elapsed() > Duration::from_millis(250) {
-                    last_emit = Instant::now();
-                    downloads().lock().unwrap().fraction = (done + got) as f64 / total as f64;
-                    emit_status(app);
-                }
-            }
-            out.flush().map_err(|e| e.to_string())?;
-            drop(out);
-            let digest = hash.finish();
-            let hex: String = digest.as_ref().iter().map(|b| format!("{b:02x}")).collect();
-            if got != file.size || hex != file.sha256 {
-                let _ = std::fs::remove_file(&part);
-                return Err(format!("{}: the file that came in is not the expected one", file.name));
-            }
-            std::fs::rename(&part, &path).map_err(|e| e.to_string())?;
+            fetch(app, &client, file, &path, done, total, &mut last_emit).await?;
             done += file.size;
         }
     }
+    if kws_missing {
+        let dir = kws::KWS.dir();
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let archive = ModelFile { name: "kws.tar.bz2", url: kws::ARCHIVE_URL, size: kws::ARCHIVE_SIZE, sha256: kws::ARCHIVE_SHA256 };
+        let path = dir.join(archive.name);
+        fetch(app, &client, &archive, &path, done, total, &mut last_emit).await?;
+        let path2 = path.clone();
+        let result = tauri::async_runtime::spawn_blocking(move || kws::extract(&path2)).await.map_err(|e| e.to_string());
+        let _ = std::fs::remove_file(&path);
+        result??;
+    }
     Ok(())
+}
+
+/// Downloads `file` to `path`, checked against its size and SHA-256, with the
+/// progress of the whole download (`done` of `total` before it).
+async fn fetch(
+    app: &AppHandle,
+    client: &reqwest::Client,
+    file: &ModelFile,
+    path: &std::path::Path,
+    done: u64,
+    total: u64,
+    last_emit: &mut Instant,
+) -> Result<(), String> {
+    let part = path.with_file_name(format!("{}.part", file.name));
+    let mut response = client.get(file.url).send().await.map_err(|e| e.to_string())?;
+    if !response.status().is_success() {
+        return Err(format!("{} — HTTP {}", file.name, response.status().as_u16()));
+    }
+    let mut out = std::fs::File::create(&part).map_err(|e| e.to_string())?;
+    let mut hash = ring::digest::Context::new(&ring::digest::SHA256);
+    let mut got: u64 = 0;
+    while let Some(chunk) = response.chunk().await.map_err(|e| e.to_string())? {
+        out.write_all(&chunk).map_err(|e| e.to_string())?;
+        hash.update(&chunk);
+        got += chunk.len() as u64;
+        if got > file.size {
+            break;
+        }
+        if last_emit.elapsed() > Duration::from_millis(250) {
+            *last_emit = Instant::now();
+            downloads().lock().unwrap().fraction = (done + got) as f64 / total as f64;
+            emit_status(app);
+        }
+    }
+    out.flush().map_err(|e| e.to_string())?;
+    drop(out);
+    if got != file.size || hex(hash.finish().as_ref()) != file.sha256 {
+        let _ = std::fs::remove_file(&part);
+        return Err(format!("{}: the file that came in is not the expected one", file.name));
+    }
+    std::fs::rename(&part, path).map_err(|e| e.to_string())
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
 /// Deletes the models (Settings → Remove the models).
@@ -260,6 +300,7 @@ pub fn remove(app: &AppHandle) {
     unload();
     let _ = std::fs::remove_dir_all(PARAKEET.dir());
     let _ = std::fs::remove_dir_all(DIARIZER.dir());
+    let _ = std::fs::remove_dir_all(kws::KWS.dir());
     downloads().lock().unwrap().error = None;
     emit_status(app);
 }
