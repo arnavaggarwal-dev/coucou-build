@@ -64,6 +64,7 @@ pub static KWS: ModelSet = ModelSet {
 /// Above this probability a keyword counts (sherpa-onnx's default is 0.25):
 /// a little lower, for accents the model wasn't trained on.
 const THRESHOLD: f32 = 0.2;
+const SPOTTER_ON: bool = false;
 /// How much each keyword piece is favoured while decoding (default 1.0).
 const BOOST: f32 = 1.5;
 
@@ -262,6 +263,12 @@ pub struct Spotter {
 impl Spotter {
     /// The spotter, when its model is downloaded and loads.
     pub fn load() -> Option<Spotter> {
+        // Fork: off. This model's encoder aborts onnxruntime on its first decode
+        // (Reshape '/downsample/Reshape_1': {17,1,128} to {8,2,1,128}), which
+        // kills Coucou. Parakeet listens until a model is checked running.
+        if !SPOTTER_ON {
+            return None;
+        }
         if !KWS.is_present() {
             return None;
         }
