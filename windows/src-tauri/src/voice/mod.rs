@@ -134,6 +134,8 @@ fn run(app: AppHandle, stop: Arc<AtomicBool>) {
     // Silence for the question that follows « OK Coucou » (flow/hush.rs).
     let mut hush: Option<crate::flow::hush::Guard> = None;
     let quiet = || crate::flow::get(&app).is_some_and(|f| f.store.lock().unwrap().prefs.mute_others);
+    // Fork: the user's own wake name, read each time so a change applies at once.
+    let wake_name = || crate::flow::get(&app).map(|f| f.store.lock().unwrap().prefs.voice_name.clone()).unwrap_or_default();
     while !stop.load(Ordering::Relaxed) {
         // Listening for a question or an answer: the other apps are quiet.
         let asking = matches!(mode, Mode::Command { .. } | Mode::FollowUp { .. });
@@ -176,7 +178,7 @@ fn run(app: AppHandle, stop: Arc<AtomicBool>) {
                 continue;
             }
             let question = match &mut mode {
-                Mode::Wake => match wake::after_wake(&heard) {
+                Mode::Wake => match wake::after_wake_named(&heard, &wake_name()) {
                     Some(rest) => {
                         crate::log::line("voice: « OK Coucou » heard");
                         hide_at = None;

@@ -8883,6 +8883,36 @@
       "tr": "settings.json zaten doğru. Coucou, coucou-brain sunucusunu claude mcp remove ile Claude Code'dan kaldırır.",
       "ko": "settings.json은 이미 맞아요. Coucou가 claude mcp remove로 coucou-brain 서버를 Claude Code에서 빼요.",
       "ja": "settings.json はすでに正しい状態です。Coucou が claude mcp remove で coucou-brain サーバーを Claude Code から外します。"
+    },
+    "Wake name": {
+      "zh-Hans": "唤醒名称",
+      "hi": "जगाने वाला नाम",
+      "es": "Nombre de activación",
+      "ar": "اسم التنبيه",
+      "fr": "Nom de réveil",
+      "bn": "জাগানোর নাম",
+      "pt-BR": "Nome de ativação",
+      "ru": "Имя для вызова",
+      "id": "Nama pemanggil",
+      "de": "Weckname",
+      "tr": "Uyandırma adı",
+      "ko": "호출 이름",
+      "ja": "呼び出し名"
+    },
+    "Say « OK », « Hey » or just this name to wake it, as well as « Coucou ».": {
+      "zh-Hans": "除了 « Coucou »，说 « OK »、« Hey » 加这个名字，或直接说这个名字，也能唤醒它。",
+      "hi": "« Coucou » के अलावा, « OK », « Hey » या सिर्फ़ यह नाम बोलकर भी इसे जगाएँ।",
+      "es": "Además de « Coucou », di « OK », « Hey » o solo este nombre para activarlo.",
+      "ar": "إلى جانب « Coucou »، قل « OK » أو « Hey » أو هذا الاسم وحده لتنبيهه.",
+      "fr": "En plus de « Coucou », dis « OK », « Hey » ou juste ce nom pour le réveiller.",
+      "bn": "« Coucou »-এর পাশাপাশি « OK », « Hey » বা শুধু এই নাম বলেও একে জাগানো যায়।",
+      "pt-BR": "Além de « Coucou », diga « OK », « Hey » ou só este nome para ativá-lo.",
+      "ru": "Кроме « Coucou », скажите « OK », « Hey » или просто это имя, чтобы вызвать его.",
+      "id": "Selain « Coucou », ucapkan « OK », « Hey » atau nama ini saja untuk memanggilnya.",
+      "de": "Neben « Coucou » weckst du es auch mit « OK », « Hey » oder nur diesem Namen.",
+      "tr": "« Coucou »nun yanı sıra « OK », « Hey » ya da yalnızca bu adı söyleyerek de uyandırabilirsin.",
+      "ko": "« Coucou » 외에도 « OK », « Hey » 또는 이 이름만 말해서 깨울 수 있어요.",
+      "ja": "« Coucou » に加えて、« OK »、« Hey » またはこの名前だけでも呼び出せます。"
     }
   }
 }

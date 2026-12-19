@@ -71,6 +71,29 @@ fn is_coucou_pair(a: &str, b: &str) -> bool {
 
 /// When `text` holds the wake phrase, what was said after it (maybe nothing).
 /// The words keep their case and punctuation, as Parakeet wrote them.
+/// Fork: the user's own wake name too (Notch → OK Coucou), said after "ok",
+/// "okay" or "hey", or on its own at the very start: what follows it, as
+/// `after_wake` gives it. A name of several words is matched word for word.
+/// Without one, or when it isn't there, « OK Coucou » as before.
+pub fn after_wake_named(text: &str, name: &str) -> Option<String> {
+    let name = normalize(name);
+    let name: Vec<&str> = name.split(' ').filter(|w| !w.is_empty()).collect();
+    if !name.is_empty() {
+        let words: Vec<&str> = text.split_whitespace().collect();
+        let norm: Vec<String> = words.iter().map(|w| normalize(w)).collect();
+        let named_at = |at: usize| norm.get(at..at + name.len()).is_some_and(|w| w.iter().map(String::as_str).eq(name.iter().copied()));
+        let start = if named_at(0) {
+            Some(name.len())
+        } else {
+            (0..norm.len()).find(|&i| is_ok(&norm[i]) && named_at(i + 1)).map(|i| i + 1 + name.len())
+        };
+        if let Some(start) = start {
+            return Some(words[start..].join(" ").trim_start_matches([',', '.', '!', ' ']).trim().to_string());
+        }
+    }
+    after_wake(text)
+}
+
 pub fn after_wake(text: &str) -> Option<String> {
     let words: Vec<&str> = text.split_whitespace().collect();
     let norm: Vec<String> = words.iter().map(|w| normalize(w)).collect();
@@ -231,6 +254,12 @@ mod tests {
         assert_eq!(after_wake("OK Coucou.").as_deref(), Some(""));
         assert_eq!(after_wake("Okay goo, what time is it").as_deref(), Some("what time is it"));
         assert_eq!(after_wake("ok goo goo play music").as_deref(), Some("play music"));
+        assert_eq!(after_wake_named("Hey Sivraj, what time is it?", "Sivraj").as_deref(), Some("what time is it?"));
+        assert_eq!(after_wake_named("Sivraj play some music", "sivraj").as_deref(), Some("play some music"));
+        assert_eq!(after_wake_named("okay siv raj open spotify", "Siv Raj").as_deref(), Some("open spotify"));
+        assert_eq!(after_wake_named("OK Coucou, the weather", "Sivraj").as_deref(), Some("the weather"));
+        assert_eq!(after_wake_named("I told Sivraj about it", "Sivraj"), None);
+        assert_eq!(after_wake_named("OK Coucou, the weather", "").as_deref(), Some("the weather"));
         assert_eq!(after_wake("Hey coucou, ça va ?").as_deref(), Some("ça va ?"));
         // A Brazilian speaker's « OK Coucou », as Parakeet wrote it (#813).
         assert_eq!(after_wake("Okay, cocku.").as_deref(), Some(""));

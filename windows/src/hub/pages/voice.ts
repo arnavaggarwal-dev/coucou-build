@@ -40,6 +40,14 @@ function elevenKey(): HTMLElement {
   return box;
 }
 
+/** Fork: the user's own wake name, saved when the field is left or Enter is pressed. */
+function wakeName(ctx: HubContext, value: string): HTMLElement {
+  const input = h("input", { class: "hub-input", type: "text", placeholder: "Coucou", spellcheck: "false", style: "width:160px" }) as HTMLInputElement;
+  input.value = value;
+  input.addEventListener("change", () => void ctx.setPrefs((p) => (p.voiceName = input.value.trim())));
+  return input;
+}
+
 export async function voicePage(page: HTMLElement, ctx: HubContext) {
   const status = await ctx.refresh();
   const prefs = status.prefs;
@@ -51,9 +59,11 @@ export async function voicePage(page: HTMLElement, ctx: HubContext) {
     row(t("Listen for « OK Coucou »"), t("The microphone stays open; only what follows « OK Coucou » goes further."),
       toggle(prefs.voice, (on) => void ctx.setPrefs((p) => (p.voice = on)).then(() => ctx.navigate("voice")))),
     divider(),
+    row(t("Wake name"), t("Say « OK », « Hey » or just this name to wake it, as well as « Coucou »."), wakeName(ctx, prefs.voiceName ?? "")),
+    divider(),
     row(t("Parakeet, on your computer"), t("Hears « OK Coucou » here, without the internet."), modelsControl(ctx, () => ctx.navigate("voice"))),
   );
-  if (prefs.voice && !status.hasClaudeKey) {
+  if (prefs.voice && !status.claudeReady) {
     main.append(h("div", { class: "hub-warn", text: t("Coucou answers with Claude: add your Claude key in Notch → Chat.") }));
   } else if (prefs.voice && !ready) {
     main.append(h("div", { class: "hub-warn", text: t("Download the voice model so Coucou can hear you.") }));

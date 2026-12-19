@@ -110,6 +110,9 @@ pub struct Prefs {
     pub open_at_launch: bool,
     /// « OK Coucou »: listen for it and answer with Claude (needs the Claude key).
     pub voice: bool,
+    /// Fork: a name of the user's own that wakes it too, after "ok", "okay" or
+    /// "hey" or on its own at the start (voice/wake.rs). Empty: only « Coucou ».
+    pub voice_name: String,
     /// The other apps' sound is muted while Coucou listens to you (Windows).
     pub mute_others: bool,
     /// How Coucou answers out loud: "system", "elevenlabs" or "off".
@@ -138,6 +141,7 @@ impl Default for Prefs {
             summary_engine: SummaryEngine::Claude,
             open_at_launch: true,
             voice: false,
+            voice_name: String::new(),
             mute_others: true,
             voice_output: "system".into(),
             voice_gender: "female".into(),

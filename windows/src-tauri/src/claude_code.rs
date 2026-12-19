@@ -42,9 +42,24 @@ pub struct Request<'a> {
     pub timeout: Duration,
 }
 
-/// The Claude Code CLI, when it is installed.
+/// The Claude Code CLI, when it is installed. npm's `claude.cmd` only starts the
+/// native `claude.exe` it installed next to it: that is run instead, because a
+/// batch file can't be given a multi-line argument such as a system prompt
+/// (Rust refuses it: "batch file arguments are invalid").
 pub fn exe() -> Option<PathBuf> {
-    platform::cli_candidates("claude").into_iter().next()
+    let found = platform::cli_candidates("claude").into_iter().next()?;
+    if found.extension().is_some_and(|e| e.eq_ignore_ascii_case("cmd")) {
+        let native = found
+            .with_file_name("node_modules")
+            .join("@anthropic-ai")
+            .join("claude-code")
+            .join("bin")
+            .join("claude.exe");
+        if native.is_file() {
+            return Some(native);
+        }
+    }
+    Some(found)
 }
 
 pub fn available() -> bool {

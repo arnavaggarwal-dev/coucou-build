@@ -52,6 +52,8 @@ export interface FlowPrefs {
   openAtLaunch: boolean;
   /** « OK Coucou »: listen for it and answer with Claude. */
   voice: boolean;
+  /** Fork: a name of the user's own that wakes « OK Coucou » too. */
+  voiceName: string;
   voiceOutput: VoiceOutput;
   voiceGender: "female" | "male";
   /** The other apps go quiet while Coucou listens to you (Windows). */
@@ -79,6 +81,8 @@ export interface FlowStatus {
   /** "ok", or why the key can't be watched ("wayland", "no-display"). */
   keys: string;
   hasClaudeKey: boolean;
+  /** Fork: Claude answers, with the key or through Claude Code. */
+  claudeReady: boolean;
   mics: { name: string; default: boolean }[];
   platform: "windows" | "linux";
   autostarted: boolean;

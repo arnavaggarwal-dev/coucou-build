@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Value};
 use tauri::{AppHandle, Manager};
 
-const FAST_MODEL: &str = "claude-haiku-4-5";
+const FAST_MODEL: &str = "claude-haiku-5-5";
 const FORGET_AFTER: Duration = Duration::from_secs(90);
 
 pub struct Brain {
